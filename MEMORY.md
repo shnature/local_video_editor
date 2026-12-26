@@ -2,8 +2,8 @@
 Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aporte.
 
 ## Estado actual
-- **Fases 1 (`v0.1.261226`), 2 (`v0.2.261226`) y 3 (`v0.3.261226`) completadas, validadas y en `main`** (merge `bb39fce`, tag `v0.3.261226`, 30 tests en verde, plugin instalado localmente).
-- **Fase 4 (`v0.4.261226`) implementada y validada** en rama `spec/004-fase4-interfaz-visual-ligera` (32 tests en verde; servidor FastAPI `Range`/WS, UI single-file `492 kB`, MCP App `ui://videdit/editor.html` + `open_editor_ui` y plugin actualizado); pendiente aprobación para commit/push y merge a `main`.
+- **Fases 1–4 (`v0.1`–`v0.4.261226`, MVP completo) validadas y en `main`** (merge `a8cc888`, tag `v0.4.261226`, 32 tests en verde, UI single-file `492 kB` + MCP App).
+- **Fase 5 en curso** en rama `spec/005-fase5-autosubtitulos-silencios-plantillas`: `spec.md` cerrado (dudas resueltas) y `PLAN.md` redactado; listo para implementar (`v0.5.261226`).
 - Entorno: `uv 0.13.12` (`.venv` Python 3.12.12), `Gyan.FFmpeg 9.1`, `Node v26.15.0` / `npm 11.21.3`.
 
 ## Decisiones (y por qué)
@@ -18,9 +18,9 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 - **Fuentes y transiciones (Fase 2):** `Segoe UI` por defecto + soporte para catálogo de fuentes Windows y carpeta `fonts/` (`fontsdir`); transiciones que queden inválidas al editar clips se limpian automáticamente con aviso.
 
 ## Aprendizajes y errores a evitar
-- En Windows, tras instalar `Gyan.FFmpeg` con `winget`, las sesiones abiertas pueden no tener aún recargado el `PATH`; `binaries.py` incluye fallback automático a `%LOCALAPPDATA%\Microsoft\WinGet\Links` y `Packages`.
-- Para encadenar `xfade` sin errores de timebase entre clips de distinto origen, normalizar siempre con `settb=AVTB` tras `fps`/`format=yuv420p`; en `ass=filename='...'` en Windows escapar `:` como `\:` sobre ruta POSIX.
-- En `mcp 2.x` (`mcp==2.4.1`), `FastMCP` fue renombrado a `MCPServer` (`from mcp.server.mcpserver import MCPServer`) y `call_tool()` devuelve un `CallToolResult` con `.structuredContent`.
+- En Windows, tras instalar `Gyan.FFmpeg` con `winget`, usar fallback en `%LOCALAPPDATA%\Microsoft\WinGet\Links` (`binaries.py`); y si `videdit-mcp.exe` está activo en Antigravity, usar `uv run --no-sync` para evitar bloqueo `os error 32` al reescribir `.exe`.
+- Para encadenar `xfade` sin errores de timebase, usar siempre `settb=AVTB`; en `ass=filename='...'` en Windows escapar `:` como `\:` sobre ruta POSIX.
+- En `mcp 2.x` (`mcp==2.4.1`), `FastMCP` pasó a `MCPServer` (`mcp.server.mcpserver`) y `CallToolResult` expone `.structured_content`.
 
 ## Próximos pasos
-- Tras aprobación del usuario: comitear/pushear Fase 4 en `spec/004-fase4-interfaz-visual-ligera`, mergear a `main` (`v0.4.261226`) y actualizar `README.md` si se desea (MVP de Fases 1–4 completo).
+- Confirmar `PLAN.md` de Fase 5, comitear/pushear docs e implementar/validar `v0.5.261226` (silencios, `faster-whisper`, plantillas globales y `README.md`).

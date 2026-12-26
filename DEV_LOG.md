@@ -272,3 +272,32 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `.venv\Scripts\pytest.exe -v` → **32 passed in 12.57s, 0 warnings**.
 - `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
 - Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.
+
+---
+
+## 2026-12-26 — Fase 5: Rama `spec/005-fase5-autosubtitulos-silencios-plantillas` y `spec.md`
+
+### Archivos creados / modificados
+- Creado `specs/005_fase5_autosubtitulos_silencios_plantillas/spec.md` — Especificación de la Fase 5 (RF-1 a RF-12): detección/corte automático de silencios (`silencedetect`), auto-subtítulos locales (`faster-whisper` con ajuste de líneas 16:9/9:16), plantillas de estilo reutilizables, herramientas MCP, CLI y actualización de `README.md`.
+- Actualizado `MEMORY.md` — Estado tras merge de Fase 4 (`v0.4.261226`), aprendizaje de `uv run --no-sync` en Windows e inicio de Fase 5.
+
+### Cambios de código
+- Ninguno aún (etapa de especificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- Rama `spec/005-fase5-autosubtitulos-silencios-plantillas` creada desde `main` (`a8cc888`).
+
+---
+
+## 2026-12-26 — Fase 5: Cierre de `spec.md` y creación de `PLAN.md`
+
+### Archivos creados / modificados
+- Modificado `specs/005_fase5_autosubtitulos_silencios_plantillas/spec.md` — Cerradas las 2 dudas abiertas (`faster-whisper>=1.1` como extra `asr` instalado en `.venv`; plantillas globales en `~/.videdit/templates.json`).
+- Creado `specs/005_fase5_autosubtitulos_silencios_plantillas/PLAN.md` — Plan técnico detallado de `silence.py`, `transcribe.py`, `templates.py`, 7 herramientas MCP, CLI, `--no-sync` en `mcp_config.json`, `SKILL.md` y `README.md` (`v0.5.261226`).
+- Actualizado `MEMORY.md` — Estado de Fase 5 lista para implementar.
+
+### Cambios de código
+- Ninguno aún (etapa de planificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- N/A
