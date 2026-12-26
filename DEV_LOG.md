@@ -221,3 +221,33 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `uv run pytest -v` → **30 passed in 11.70s, 0 warnings**.
 - `uv run videdit install-plugin` → instalado en `C:\Users\victo\.gemini\config\plugins\local-video-editor`.
 - Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.
+
+---
+
+## 2026-12-26 — Fase 4: Rama `spec/004-fase4-interfaz-visual-ligera` y `spec.md`
+
+### Archivos creados / modificados
+- Creado `specs/004_fase4_interfaz_visual_ligera/spec.md` — Especificación de la Fase 4 (RF-1 a RF-13): servidor FastAPI/Uvicorn local con streaming `Range` y WebSocket, interfaz ligera single-file (reproductor con overlays y zonas seguras + timeline 4 carriles + inspector), recurso MCP App `ui://videdit/editor.html` + `open_editor_ui` y CLI `videdit ui`.
+- Actualizado `MEMORY.md` — Estado tras merge de Fase 3 (`v0.3.261226`) e inicio de Fase 4 (Node `v26.15.0` y npm `11.21.3` verificados).
+
+### Cambios de código
+- Ninguno aún (etapa de especificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- Rama `spec/004-fase4-interfaz-visual-ligera` creada desde `main` (`bb39fce`).
+- Comprobado `node --version` (`v26.15.0`) y `npm --version` (`11.21.3`).
+
+---
+
+## 2026-12-26 — Fase 4: Cierre de `spec.md` y creación de `PLAN.md`
+
+### Archivos creados / modificados
+- Modificado `specs/004_fase4_interfaz_visual_ligera/spec.md` — Cerradas las 2 dudas abiertas (`fastapi`/`websockets` + `vite`/`@modelcontextprotocol/ext-apps` aprobadas; tema oscuro minimalista con adaptación al host).
+- Creado `specs/004_fase4_interfaz_visual_ligera/PLAN.md` — Plan técnico detallado de `server/` (FastAPI, streaming `Range`, miniaturas, WebSocket), frontend `ui/` single-file, integración MCP App (`ui://videdit/editor.html`, `open_editor_ui`), CLI `videdit ui` y pruebas (`v0.4.261226`).
+- Actualizado `MEMORY.md` — Estado de Fase 4 lista para implementar.
+
+### Cambios de código
+- Ninguno aún (etapa de planificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- N/A
