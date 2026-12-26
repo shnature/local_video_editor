@@ -3,7 +3,7 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 
 ## Estado actual
 - **Fases 1 (`v0.1.261226`) y 2 (`v0.2.261226`) completadas, validadas y en `main`** (merge `725b963`, tag `v0.2.261226`, 25 tests en verde).
-- **Fase 3 en curso** en rama `spec/003-fase3-integracion-antigravity-mcp`: `spec.md` cerrado (dudas resueltas) y `PLAN.md` redactado; listo para implementar (`v0.3.261226`).
+- **Fase 3 (`v0.3.261226`) implementada y validada** en rama `spec/003-fase3-integracion-antigravity-mcp` (30 tests en verde; servidor MCP `videdit-mcp`, `undo`/`redo` y plugin instalado en `~/.gemini/config/plugins/local-video-editor`); pendiente aprobación para commit/push y merge a `main`.
 - Entorno: `uv 0.13.12` (`.venv` Python 3.12.12), `Gyan.FFmpeg 9.1` (`ffmpeg`/`ffprobe`).
 
 ## Decisiones (y por qué)
@@ -20,6 +20,7 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 ## Aprendizajes y errores a evitar
 - En Windows, tras instalar `Gyan.FFmpeg` con `winget`, las sesiones abiertas pueden no tener aún recargado el `PATH`; `binaries.py` incluye fallback automático a `%LOCALAPPDATA%\Microsoft\WinGet\Links` y `Packages`.
 - Para encadenar `xfade` sin errores de timebase entre clips de distinto origen, normalizar siempre con `settb=AVTB` tras `fps`/`format=yuv420p`; en `ass=filename='...'` en Windows escapar `:` como `\:` sobre ruta POSIX.
+- En `mcp 2.x` (`mcp==2.4.1`), `FastMCP` fue renombrado a `MCPServer` (`from mcp.server.mcpserver import MCPServer`) y `call_tool()` devuelve un `CallToolResult` con `.structuredContent`.
 
 ## Próximos pasos
-- Confirmar `PLAN.md` de Fase 3, comitear/pushear docs e implementar/validar `v0.3.261226` (MCP + Plugin + `install-plugin`).
+- Tras aprobación del usuario: comitear y pushear Fase 3 en `spec/003-fase3-integracion-antigravity-mcp`, mergear a `main` (`v0.3.261226`) y pasar a **Fase 4** (UI ligera + servidor HTTP/WS + MCP App en Side Pane).

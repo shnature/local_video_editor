@@ -1,0 +1,10 @@
+{
+  "name": "local-video-editor",
+  "description": "Editor de video sencillo, ligero y 100% local (FFmpeg + project.json) para YouTube (16:9) e Instagram Reels (9:16), operable directamente por Google Antigravity.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Crea un Instagram Reel (9:16) con los clips de mi carpeta, añade transiciones crossfade y subtítulos estilo Reels",
+    "Monta un video de YouTube (16:9) recortando estos clips, importa el archivo .srt y verifica visualmente un fotograma antes de exportar",
+    "Añade música de fondo al 15% con fade out y un título inicial en zona segura a mi proyecto actual"
+  ]
+}

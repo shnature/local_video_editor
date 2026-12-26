@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "videdit": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "${REPO_ROOT}",
+        "run",
+        "videdit-mcp"
+      ]
+    }
+  }
+}
