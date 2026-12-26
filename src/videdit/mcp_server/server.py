@@ -17,6 +17,7 @@ from videdit.core.editor import (
     move_clip as core_move_clip,
     remove_audio_clip as core_remove_audio_clip,
     remove_clip as core_remove_clip,
+    remove_clip_silences as core_remove_clip_silences,
     remove_subtitle as core_remove_subtitle,
     remove_text as core_remove_text,
     remove_transition as core_remove_transition,
@@ -32,12 +33,20 @@ from videdit.core.editor import (
     update_text as core_update_text,
 )
 from videdit.core.history import ProjectSession
+from videdit.core.templates import (
+    apply_style_template as core_apply_style_template,
+    delete_style_template as core_delete_style_template,
+    list_style_templates as core_list_style_templates,
+    save_style_template as core_save_style_template,
+)
 from videdit.exceptions import VidEditError
 from videdit.mcp_server.jobs import RenderJobManager
 from videdit.media.fonts import list_available_fonts
 from videdit.media.preview import render_preview_frame as core_render_preview_frame
 from videdit.media.probe import probe_media
 from videdit.media.renderer import render_project
+from videdit.media.silence import detect_silences as core_detect_silences
+from videdit.media.transcribe import generate_auto_subtitles as core_generate_auto_subtitles
 from videdit.server.app import build_editor_state_payload, default_ui_html_path
 from videdit.server.runner import LocalMediaServer
 from videdit.models.presets import (
@@ -809,6 +818,152 @@ def create_mcp_server(
         try:
             job = jobs.get(job_id)
             return _ok(include_summary=False, job=job.to_dict())
+        except VidEditError as exc:
+            return _err(exc)
+
+    # --- Fase 5: Silencios, Auto-subtítulos locales y Plantillas de estilo ---
+
+    @mcp.tool()
+    def detect_silences(
+        file_path: str,
+        noise_db: float = -35.0,
+        min_duration: float = 0.6,
+    ) -> dict[str, Any]:
+        """Detecta intervalos silenciosos y segmentos con sonido en un archivo multimedia usando FFmpeg silencedetect."""
+        try:
+            report = core_detect_silences(
+                Path(file_path), noise_db=noise_db, min_duration=min_duration
+            )
+            return _ok(include_summary=False, report=report.to_dict())
+        except VidEditError as exc:
+            return _err(exc)
+
+    @mcp.tool()
+    def remove_clip_silences(
+        clip_id: str,
+        noise_db: float = -35.0,
+        min_duration: float = 0.6,
+        padding: float = 0.12,
+        project_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Recorta automáticamente los silencios largos de un clip en video_track dejando un margen natural (padding)."""
+        try:
+            (clips, silences_cut), warnings, path, _ = sess.mutate(
+                project_path,
+                lambda proj, p, w: core_remove_clip_silences(
+                    proj,
+                    p,
+                    clip_id=clip_id,
+                    noise_db=noise_db,
+                    min_duration=min_duration,
+                    padding=padding,
+                    warnings_out=w,
+                ),
+            )
+            return _ok(
+                project_path=path,
+                warnings=warnings,
+                silences_cut=silences_cut,
+                clips=[c.model_dump(mode="json") for c in clips],
+            )
+        except VidEditError as exc:
+            return _err(exc)
+
+    @mcp.tool()
+    def auto_subtitles(
+        media_id: str | None = None,
+        model_size: str = "small",
+        language: str | None = None,
+        max_chars_per_line: int | None = None,
+        append: bool = False,
+        project_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Transcribe localmente el audio del timeline (o de un media_id) con faster-whisper y genera subtítulos."""
+        try:
+            (items, detected_lang), warnings, path, _ = sess.mutate(
+                project_path,
+                lambda proj, p, _w: core_generate_auto_subtitles(
+                    proj,
+                    p,
+                    media_id=media_id,
+                    model_size=model_size,
+                    language=language,
+                    max_chars_per_line=max_chars_per_line,
+                    append=append,
+                ),
+            )
+            return _ok(
+                project_path=path,
+                warnings=warnings,
+                detected_language=detected_lang,
+                generated_count=len(items),
+                subtitles=[s.model_dump(mode="json") for s in items],
+            )
+        except VidEditError as exc:
+            return _err(exc)
+
+    @mcp.tool()
+    def save_style_template(
+        name: str,
+        description: str = "",
+        project_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Guarda el estilo actual del proyecto (subtítulos, textos, fuente, preset y transición) como plantilla reutilizable."""
+        try:
+            path, proj = sess.resolve(project_path)
+            tpl = core_save_style_template(proj, name=name, description=description)
+            return _ok(
+                project_path=path,
+                include_summary=False,
+                template=tpl.model_dump(mode="json"),
+            )
+        except VidEditError as exc:
+            return _err(exc)
+
+    @mcp.tool()
+    def list_style_templates() -> dict[str, Any]:
+        """Lista todas las plantillas de estilo guardadas en ~/.videdit/templates.json."""
+        try:
+            templates = core_list_style_templates()
+            return _ok(
+                include_summary=False,
+                templates=[t.model_dump(mode="json") for t in templates],
+            )
+        except VidEditError as exc:
+            return _err(exc)
+
+    @mcp.tool()
+    def apply_style_template(
+        name: str,
+        apply_preset: bool = False,
+        apply_to_existing_texts: bool = True,
+        project_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Aplica una plantilla de estilo guardada al proyecto activo."""
+        try:
+            tpl, warnings, path, _ = sess.mutate(
+                project_path,
+                lambda proj, _p, _w: core_apply_style_template(
+                    proj,
+                    name=name,
+                    apply_preset=apply_preset,
+                    apply_to_existing_texts=apply_to_existing_texts,
+                ),
+            )
+            return _ok(
+                project_path=path,
+                warnings=warnings,
+                template=tpl.model_dump(mode="json"),
+            )
+        except VidEditError as exc:
+            return _err(exc)
+
+    @mcp.tool()
+    def delete_style_template(name: str) -> dict[str, Any]:
+        """Elimina una plantilla de estilo guardada."""
+        try:
+            removed = core_delete_style_template(name)
+            return _ok(include_summary=False, removed=removed.model_dump(mode="json"))
         except VidEditError as exc:
             return _err(exc)
 

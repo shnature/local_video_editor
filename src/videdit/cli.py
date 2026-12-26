@@ -17,6 +17,7 @@ from videdit.core.editor import (
     move_clip,
     remove_audio_clip,
     remove_clip,
+    remove_clip_silences,
     remove_subtitle,
     remove_text,
     remove_transition,
@@ -31,12 +32,20 @@ from videdit.core.editor import (
     update_text,
 )
 from videdit.core.storage import load_project, save_project
+from videdit.core.templates import (
+    apply_style_template,
+    delete_style_template,
+    list_style_templates,
+    save_style_template,
+)
 from videdit.exceptions import VidEditError
 from videdit.mcp_server.plugin_installer import install_antigravity_plugin
 from videdit.media.fonts import list_available_fonts
 from videdit.media.preview import render_preview_frame
 from videdit.media.probe import probe_media
 from videdit.media.renderer import render_project
+from videdit.media.silence import detect_silences
+from videdit.media.transcribe import generate_auto_subtitles
 from videdit.models.presets import (
     DEFAULT_FONT,
     DEFAULT_TRANSITION_DURATION,
@@ -308,6 +317,52 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_sub_list = sub_sub.add_parser("list", help="Lista los subtítulos del proyecto.")
     p_sub_list.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+
+    p_sub_auto = sub_sub.add_parser(
+        "auto", help="Genera subtítulos automáticamente en local usando faster-whisper."
+    )
+    p_sub_auto.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_sub_auto.add_argument("--media", dest="media_id", type=str, default=None, help="ID de media opcional (si se omite usa el timeline).")
+    p_sub_auto.add_argument("--model", dest="model_size", type=str, default="small", help="Modelo Whisper (tiny, base, small, medium).")
+    p_sub_auto.add_argument("--language", type=str, default=None, help="Código de idioma (ej. es, en) o vacío para autodetectar.")
+    p_sub_auto.add_argument("--max-chars", type=int, default=None, help="Máximo de caracteres por línea.")
+    p_sub_auto.add_argument("--append", action="store_true", help="Añadir a los subtítulos existentes.")
+
+    # silence
+    p_sil = sub.add_parser("silence", help="Detecta y recorta silencios automáticamente con FFmpeg.")
+    sub_sil = p_sil.add_subparsers(dest="silence_command", required=True)
+
+    p_sil_det = sub_sil.add_parser("detect", help="Detecta intervalos silenciosos en un archivo.")
+    p_sil_det.add_argument("file", type=Path, help="Archivo multimedia a analizar.")
+    p_sil_det.add_argument("--noise-db", type=float, default=-35.0, help="Umbral de silencio en dB (por defecto: -35.0).")
+    p_sil_det.add_argument("--min-duration", type=float, default=0.6, help="Duración mínima del silencio en s (por defecto: 0.6).")
+
+    p_sil_cut = sub_sil.add_parser("cut", help="Recorta silencios largos de un clip en video_track.")
+    p_sil_cut.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_sil_cut.add_argument("clip_id", type=str, help="ID del clip (p. ej. c1).")
+    p_sil_cut.add_argument("--noise-db", type=float, default=-35.0, help="Umbral de silencio en dB.")
+    p_sil_cut.add_argument("--min-duration", type=float, default=0.6, help="Duración mínima del silencio (s).")
+    p_sil_cut.add_argument("--padding", type=float, default=0.12, help="Margen natural antes/después de hablar (s).")
+
+    # template
+    p_tpl = sub.add_parser("template", help="Gestiona plantillas de estilo globales (~/.videdit/templates.json).")
+    sub_tpl = p_tpl.add_subparsers(dest="template_command", required=True)
+
+    p_tpl_save = sub_tpl.add_parser("save", help="Guarda el estilo del proyecto actual como plantilla.")
+    p_tpl_save.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_tpl_save.add_argument("name", type=str, help="Nombre único de la plantilla (sin espacios).")
+    p_tpl_save.add_argument("--description", type=str, default="", help="Descripción opcional.")
+
+    sub_tpl.add_parser("list", help="Lista todas las plantillas guardadas.")
+
+    p_tpl_apply = sub_tpl.add_parser("apply", help="Aplica una plantilla guardada a un proyecto.")
+    p_tpl_apply.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_tpl_apply.add_argument("name", type=str, help="Nombre de la plantilla.")
+    p_tpl_apply.add_argument("--apply-preset", action="store_true", help="Aplicar también el preset/resolución de la plantilla.")
+    p_tpl_apply.add_argument("--keep-texts", action="store_true", help="No modificar estilos de los textos ya existentes.")
+
+    p_tpl_del = sub_tpl.add_parser("delete", help="Elimina una plantilla guardada.")
+    p_tpl_del.add_argument("name", type=str, help="Nombre de la plantilla a eliminar.")
 
     # preview
     p_prev = sub.add_parser("preview", help="Extrae un fotograma de verificación en un segundo dado.")
@@ -687,6 +742,86 @@ def _dispatch(args: argparse.Namespace) -> None:
                 return
             for item in project.subtitles.items:
                 print(f"  {item.id}: {item.start:.2f}s–{item.end:.2f}s \"{item.text}\"")
+            return
+        if args.subtitle_command == "auto":
+            items, lang = generate_auto_subtitles(
+                project,
+                args.project,
+                media_id=args.media_id,
+                model_size=args.model_size,
+                language=args.language,
+                max_chars_per_line=args.max_chars,
+                append=args.append,
+            )
+            save_project(project, args.project)
+            print(
+                f"Generados {len(items)} subtítulos automáticamente "
+                f"(idioma={lang or 'desconocido'}, modelo={args.model_size})."
+            )
+            return
+
+    if args.command == "silence":
+        if args.silence_command == "detect":
+            report = detect_silences(args.file, noise_db=args.noise_db, min_duration=args.min_duration)
+            print(
+                f"Análisis de silencios ({args.file.name}, {report.duration:.2f}s): "
+                f"{len(report.silences)} silencios, {len(report.speech_segments)} segmentos con sonido."
+            )
+            for s in report.silences:
+                print(f"  Silencio: {s.start:.2f}s–{s.end:.2f}s ({s.duration:.2f}s)")
+            return
+        if args.silence_command == "cut":
+            project = load_project(args.project)
+            warnings: list[str] = []
+            clips, silences_cut = remove_clip_silences(
+                project,
+                args.project,
+                clip_id=args.clip_id,
+                noise_db=args.noise_db,
+                min_duration=args.min_duration,
+                padding=args.padding,
+                warnings_out=warnings,
+            )
+            save_project(project, args.project)
+            print(
+                f"Silencios recortados en '{args.clip_id}': {silences_cut} pausas eliminadas -> "
+                f"{len(clips)} clip(s) resultantes."
+            )
+            _print_warnings(warnings)
+            return
+
+    if args.command == "template":
+        if args.template_command == "save":
+            project = load_project(args.project)
+            tpl = save_style_template(project, name=args.name, description=args.description)
+            print(f"Plantilla '{tpl.name}' guardada correctamente.")
+            return
+        if args.template_command == "list":
+            templates = list_style_templates()
+            if not templates:
+                print("No hay plantillas de estilo guardadas.")
+                return
+            for tpl in templates:
+                desc = f" — {tpl.description}" if tpl.description else ""
+                print(
+                    f"  {tpl.name}: subtítulos={tpl.subtitle_style.value} ({tpl.subtitle_font}), "
+                    f"texto={tpl.text_style.font}{desc}"
+                )
+            return
+        if args.template_command == "apply":
+            project = load_project(args.project)
+            tpl = apply_style_template(
+                project,
+                name=args.name,
+                apply_preset=args.apply_preset,
+                apply_to_existing_texts=not args.keep_texts,
+            )
+            save_project(project, args.project)
+            print(f"Plantilla '{tpl.name}' aplicada a {args.project}.")
+            return
+        if args.template_command == "delete":
+            removed = delete_style_template(args.name)
+            print(f"Plantilla '{removed.name}' eliminada.")
             return
 
     if args.command == "preview":

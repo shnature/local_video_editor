@@ -10,6 +10,7 @@ from videdit.core.storage import format_media_path, resolve_media_path, save_pro
 from videdit.core.timeline import compute_timeline
 from videdit.exceptions import ProjectError, TimelineError
 from videdit.media.probe import probe_media
+from videdit.media.silence import compute_padded_speech_segments, detect_silences
 from videdit.models.presets import (
     DEFAULT_FONT,
     DEFAULT_IMAGE_DURATION,
@@ -391,6 +392,80 @@ def remove_clip(
     removed = project.video_track.pop(idx)
     _record_warnings(project, warnings_out)
     return removed
+
+
+def remove_clip_silences(
+    project: Project,
+    project_path: Path,
+    clip_id: str,
+    noise_db: float = -35.0,
+    min_duration: float = 0.6,
+    padding: float = 0.12,
+    warnings_out: list[str] | None = None,
+    ffmpeg_bin: Path | None = None,
+) -> tuple[list[VideoClip], int]:
+    """Detecta y recorta silencios largos en un clip, devolviendo (clips_resultantes, silencios_cortados)."""
+    idx = _find_clip_index(project, clip_id)
+    clip = project.video_track[idx]
+    asset = project.media.get(clip.media_id)
+    if asset is None:
+        raise TimelineError(f"El recurso '{clip.media_id}' referenciado por '{clip_id}' no existe.")
+    if asset.type != MediaType.VIDEO or not asset.has_audio:
+        raise TimelineError(
+            f"El clip '{clip_id}' no es un video con pista de audio; no se pueden recortar silencios."
+        )
+
+    media_file = resolve_media_path(asset.path, project_path)
+    report = detect_silences(
+        media_file,
+        noise_db=noise_db,
+        min_duration=min_duration,
+        source_in=clip.source_in,
+        source_out=clip.source_out,
+        ffmpeg_bin=ffmpeg_bin,
+    )
+    if not report.silences:
+        return [clip], 0
+
+    kept_segments = compute_padded_speech_segments(
+        report.speech_segments,
+        clip_start=clip.source_in,
+        clip_end=clip.source_out,
+        padding=padding,
+    )
+    if not kept_segments:
+        raise TimelineError(
+            f"El clip '{clip_id}' resultó completamente silencioso con noise_db={noise_db}dB; "
+            "no se modificó para evitar eliminarlo por completo."
+        )
+
+    existing_ids = {c.id for c in project.video_track}
+    new_clips: list[VideoClip] = []
+    for seg_idx, seg in enumerate(kept_segments):
+        if seg_idx == 0:
+            cid = clip.id
+        else:
+            cid = _next_id("c", existing_ids)
+            existing_ids.add(cid)
+        seg_dur = seg.duration
+        new_clips.append(
+            VideoClip(
+                id=cid,
+                media_id=clip.media_id,
+                source_in=seg.start,
+                source_out=seg.end,
+                fit_mode=clip.fit_mode,
+                volume=clip.volume,
+                muted=clip.muted,
+                fade_in=min(clip.fade_in, seg_dur) if seg_idx == 0 else 0.0,
+                fade_out=min(clip.fade_out, seg_dur) if seg_idx == len(kept_segments) - 1 else 0.0,
+                transition_out=clip.transition_out if seg_idx == len(kept_segments) - 1 else None,
+            )
+        )
+
+    project.video_track[idx : idx + 1] = new_clips
+    _record_warnings(project, warnings_out)
+    return new_clips, len(report.silences)
 
 
 def update_clip(
