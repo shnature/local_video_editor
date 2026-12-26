@@ -2,8 +2,8 @@
 Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aporte.
 
 ## Estado actual
-- **Fase 1 (`v0.1.261226`) completada, validada y en `main`** (commit `887fee4`, tag `v0.1.261226`, repo `shnature/local_video_editor`, 13 tests en verde).
-- **Fase 2 (`v0.2.261226`) implementada y validada** en rama `spec/002-fase2-transiciones-textos-subtitulos` (25 tests en verde, verificación visual 16:9 y 9:16 OK); pendiente aprobación para commit, merge a `main` y tag `v0.2.261226`.
+- **Fases 1 (`v0.1.261226`) y 2 (`v0.2.261226`) completadas, validadas y en `main`** (merge `725b963`, tag `v0.2.261226`, 25 tests en verde).
+- **Fase 3 (`v0.3.261226`) implementada y validada** en rama `spec/003-fase3-integracion-antigravity-mcp` (30 tests en verde; servidor MCP `videdit-mcp`, `undo`/`redo` y plugin instalado en `~/.gemini/config/plugins/local-video-editor`); pendiente aprobación para commit/push y merge a `main`.
 - Entorno: `uv 0.13.12` (`.venv` Python 3.12.12), `Gyan.FFmpeg 9.1` (`ffmpeg`/`ffprobe`).
 
 ## Decisiones (y por qué)
@@ -14,12 +14,13 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 - **Alcance MVP acotado:** solo importar media, cortar/dividir/reordenar clips, transiciones simples, textos, subtítulos y exportar 16:9 / 9:16.
 - **Spec-Driven Development ligero:** cada fase de `DESIGN.md` sigue `spec.md` (plantilla `SpecDrivenDev_/spec_plantilla.md`) → `PLAN.md` → Implementación → Validación, guardado en `specs/<Nombre_spec>/`.
 - **Entorno y rutas (Fase 1):** gestión con `uv`; `ffmpeg`/`ffprobe` instalados en sistema (con fallback env/WinGet); rutas de media relativas dentro del proyecto y absolutas fuera.
-- **Git y versionado:** una rama por spec, merge a `main` solo tras validar, commits siempre con aprobación previa; versión `0.<n>.<DDMMAA>` (Fase 1 = `0.1.261226`).
+- **Git y versionado:** una rama por spec, merge a `main` solo tras validar, commits con aprobación previa + `git push` automático tras cada commit aprobado; versión `0.<n>.<DDMMAA>`.
 - **Fuentes y transiciones (Fase 2):** `Segoe UI` por defecto + soporte para catálogo de fuentes Windows y carpeta `fonts/` (`fontsdir`); transiciones que queden inválidas al editar clips se limpian automáticamente con aviso.
 
 ## Aprendizajes y errores a evitar
 - En Windows, tras instalar `Gyan.FFmpeg` con `winget`, las sesiones abiertas pueden no tener aún recargado el `PATH`; `binaries.py` incluye fallback automático a `%LOCALAPPDATA%\Microsoft\WinGet\Links` y `Packages`.
 - Para encadenar `xfade` sin errores de timebase entre clips de distinto origen, normalizar siempre con `settb=AVTB` tras `fps`/`format=yuv420p`; en `ass=filename='...'` en Windows escapar `:` como `\:` sobre ruta POSIX.
+- En `mcp 2.x` (`mcp==2.4.1`), `FastMCP` fue renombrado a `MCPServer` (`from mcp.server.mcpserver import MCPServer`) y `call_tool()` devuelve un `CallToolResult` con `.structuredContent`.
 
 ## Próximos pasos
-- Tras aprobación del usuario: comitear implementación de Fase 2, mergear a `main`, etiquetar `v0.2.261226` y pasar a **Fase 3** (Servidor MCP + Skill de Antigravity en nueva rama).
+- Tras aprobación del usuario: comitear y pushear Fase 3 en `spec/003-fase3-integracion-antigravity-mcp`, mergear a `main` (`v0.3.261226`) y pasar a **Fase 4** (UI ligera + servidor HTTP/WS + MCP App en Side Pane).

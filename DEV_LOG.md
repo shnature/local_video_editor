@@ -169,3 +169,55 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - Verificación visual completada sobre fotogramas PNG reales generados con `render_preview_frame` en 16:9 (`youtube_classic`) y 9:16 (`reels_bold` + zonas seguras).
 - Pendiente aprobación del usuario para comitear en rama, mergear a `main` y etiquetar `v0.2.261226`.
 - Actualizado `AGENTS.md` para ejecutar `git push` a `origin` tras cada commit aprobado; commit y push realizados en la rama `spec/002-fase2-transiciones-textos-subtitulos` (sin merge a `main` aún).
+
+---
+
+## 2026-12-26 — Fase 3: Rama `spec/003-fase3-integracion-antigravity-mcp` y `spec.md`
+
+### Archivos creados / modificados
+- Creado `specs/003_fase3_integracion_antigravity_mcp/spec.md` — Especificación de la Fase 3 (RF-1 a RF-14): historial `undo`/`redo`, servidor MCP (`FastMCP`, transporte `stdio`, 31 herramientas + render en segundo plano), bundle `antigravity-plugin/` (`plugin.json`, `mcp_config.json`, `SKILL.md`, `logo.svg`) y comando `videdit install-plugin`.
+- Actualizado `MEMORY.md` — Estado tras merge de Fase 2 (`v0.2.261226`) e inicio de Fase 3.
+
+### Cambios de código
+- Ninguno aún (etapa de especificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- Rama `spec/003-fase3-integracion-antigravity-mcp` creada desde `main` (`725b963`).
+
+---
+
+## 2026-12-26 — Fase 3: Cierre de `spec.md` y creación de `PLAN.md`
+
+### Archivos creados / modificados
+- Modificado `specs/003_fase3_integracion_antigravity_mcp/spec.md` — Cerradas las 2 dudas abiertas (`mcp>=1.2` aprobado e instalación local en `~/.gemini/config/plugins/local-video-editor/`).
+- Creado `specs/003_fase3_integracion_antigravity_mcp/PLAN.md` — Plan técnico detallado de `history.py`, `mcp_server/` (`FastMCP`, `RenderJobManager`, `plugin_installer.py`), bundle `antigravity-plugin/`, CLI (`mcp`, `install-plugin`) y pruebas (`v0.3.261226`).
+- Actualizado `MEMORY.md` — Estado de Fase 3 lista para implementar.
+
+### Cambios de código
+- Ninguno aún (etapa de planificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- N/A
+
+---
+
+## 2026-12-26 — Fase 3: Implementación y validación completa (Spec 003, `v0.3.261226`)
+
+### Archivos creados
+- `src/videdit/core/history.py` — `ProjectHistory` (pilas `undo`/`redo` con límite 50 snapshots JSON) y `ProjectSession` (gestión de proyecto activo, mutaciones con rollback y guardado atómico).
+- `src/videdit/mcp_server/jobs.py` — `RenderJobManager` con hilos daemon para `render_video(background=True)` y consulta `get_render_status`.
+- `src/videdit/mcp_server/server.py` — Servidor MCP (`MCPServer` de `mcp 2.4.1`, transporte `stdio`) con 37 herramientas tipadas cubriendo todo el editor.
+- `src/videdit/mcp_server/plugin_installer.py` — Instalador idempotente `install_antigravity_plugin` en `~/.gemini/config/plugins/local-video-editor`.
+- `antigravity-plugin/plugin.json`, `antigravity-plugin/mcp_config.json`, `antigravity-plugin/assets/logo.svg`, `antigravity-plugin/skills/video-editor/SKILL.md` — Bundle completo del plugin para Google Antigravity.
+- `tests/test_history.py`, `tests/test_mcp_server.py` — Pruebas unitarias e integración real del servidor MCP, `undo`/`redo`, renders síncrono/asíncrono y plugin.
+- `specs/003_fase3_integracion_antigravity_mcp/VALIDATION.md` — Registro de validación de Spec 003.
+
+### Archivos modificados
+- `pyproject.toml`, `src/videdit/__init__.py` — Versión `0.3.261226`, dependencia `mcp>=1.2` y entry point `videdit-mcp`.
+- `src/videdit/cli.py` — Nuevos subcomandos `videdit mcp` y `videdit install-plugin`.
+
+### Verificación
+- `uv sync` → `mcp 2.4.1` instalado correctamente.
+- `uv run pytest -v` → **30 passed in 11.70s, 0 warnings**.
+- `uv run videdit install-plugin` → instalado en `C:\Users\victo\.gemini\config\plugins\local-video-editor`.
+- Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.

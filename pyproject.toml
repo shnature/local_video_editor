@@ -4,12 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "videdit"
-version = "0.2.261226"
+version = "0.3.261226"
 description = "Editor de video sencillo, ligero y local para uso personal y Google Antigravity"
 readme = "DESIGN.md"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.0,<3.0",
+    "mcp>=1.2",
 ]
 
 [dependency-groups]
@@ -19,6 +20,7 @@ dev = [
 
 [project.scripts]
 videdit = "videdit.cli:main"
+videdit-mcp = "videdit.mcp_server.server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/videdit"]

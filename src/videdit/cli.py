@@ -32,6 +32,7 @@ from videdit.core.editor import (
 )
 from videdit.core.storage import load_project, save_project
 from videdit.exceptions import VidEditError
+from videdit.mcp_server.plugin_installer import install_antigravity_plugin
 from videdit.media.fonts import list_available_fonts
 from videdit.media.preview import render_preview_frame
 from videdit.media.probe import probe_media
@@ -327,6 +328,21 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=[q.value for q in RenderQuality],
         default=RenderQuality.STANDARD.value,
         help="Perfil de calidad (por defecto: standard).",
+    )
+
+    # mcp
+    sub.add_parser("mcp", help="Inicia el servidor MCP de videdit (transporte stdio para Google Antigravity).")
+
+    # install-plugin
+    p_inst = sub.add_parser(
+        "install-plugin",
+        help="Instala o actualiza el plugin local-video-editor en Google Antigravity.",
+    )
+    p_inst.add_argument(
+        "--target",
+        type=Path,
+        default=None,
+        help="Carpeta destino opcional (por defecto: ~/.gemini/config/plugins/local-video-editor).",
     )
 
     return parser
@@ -715,6 +731,18 @@ def _dispatch(args: argparse.Namespace) -> None:
             f"Render completado: {result.output_path} "
             f"({result.width}x{result.height} @ {result.fps}fps, {result.duration:.2f}s)."
         )
+        return
+
+    if args.command == "mcp":
+        from videdit.mcp_server.server import main as run_mcp_main
+
+        run_mcp_main()
+        return
+
+    if args.command == "install-plugin":
+        dest = install_antigravity_plugin(target_dir=args.target)
+        print(f"Plugin 'local-video-editor' instalado correctamente en: {dest}")
+        print("Actívalo en Antigravity desde Customizations / Plugins.")
         return
 
 

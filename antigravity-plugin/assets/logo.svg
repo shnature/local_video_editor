@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <rect x="4" y="8" width="56" height="48" rx="12" fill="#18181B"/>
+  <rect x="10" y="14" width="44" height="24" rx="5" fill="#27272A"/>
+  <polygon points="27,19 27,33 40,26" fill="#38BDF8"/>
+  <rect x="10" y="43" width="16" height="6" rx="2" fill="#38BDF8"/>
+  <rect x="28" y="43" width="12" height="6" rx="2" fill="#A78BFA"/>
+  <rect x="42" y="43" width="12" height="6" rx="2" fill="#34D399"/>
+</svg>
