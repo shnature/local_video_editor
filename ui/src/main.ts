@@ -1,6 +1,7 @@
 import "./styles.css";
 import { AudioTrackPool } from "./audio_sync";
 import { EditorBridge } from "./bridge";
+import { applyPendingVideoSeek, formatVideoError, syncVideoElement } from "./video_sync";
 import type {
   ClipSummary,
   EditorStatePayload,
@@ -17,6 +18,8 @@ let selection: Selection = { kind: "none" };
 let playhead = 0;
 let isPlaying = false;
 let showSafeZones = true;
+let inspectorOpen = false;
+let mediaErrorMsg: string | null = null;
 let pxPerSecond = 90;
 let rafId: number | null = null;
 let lastFrameTs = 0;
@@ -24,6 +27,24 @@ let renderModalOpen = false;
 let activeJob: RenderJob | null = null;
 let toastTimer: number | null = null;
 let toastMsg: { text: string; isError: boolean } | null = null;
+
+function updateMediaErrorBanner(msg: string | null): void {
+  mediaErrorMsg = msg;
+  const banner = document.getElementById("media-error-banner");
+  if (!banner) return;
+  if (msg) {
+    banner.textContent = msg;
+    banner.style.display = "block";
+  } else {
+    banner.textContent = "";
+    banner.style.display = "none";
+  }
+}
+
+function updatePlayButtonUi(): void {
+  const btn = document.getElementById("btn-play");
+  if (btn) btn.textContent = isPlaying ? "⏸ Pausa" : "▶ Reproducir";
+}
 
 function showToast(text: string, isError = false): void {
   toastMsg = { text, isError };
@@ -85,45 +106,32 @@ function syncStageMedia(): void {
   const objectFit = active.fit_mode === "cover" ? "cover" : "contain";
 
   if (asset.type === "video" && videoEl) {
-    if (videoEl.dataset.mediaId !== active.media_id) {
-      videoEl.src = url;
-      videoEl.dataset.mediaId = active.media_id;
-    }
-    videoEl.style.display = "block";
-    videoEl.style.objectFit = objectFit;
-    videoEl.muted = active.muted;
-    videoEl.volume = Math.min(1, Math.max(0, active.volume));
-    if (Math.abs(videoEl.currentTime - localTime) > 0.25 || !isPlaying) {
-      try {
-        videoEl.currentTime = localTime;
-      } catch {
-        // ignore before metadata loaded
-      }
-    }
-    if (isPlaying && videoEl.paused) {
-      void videoEl.play().catch(() => {});
-    } else if (!isPlaying && !videoEl.paused) {
-      videoEl.pause();
+    const syncRes = syncVideoElement(videoEl, {
+      mediaId: active.media_id,
+      url,
+      localTime,
+      isPlaying,
+      muted: active.muted,
+      volume: active.volume,
+      objectFit,
+    });
+    if (syncRes.sourceChanged) {
+      updateMediaErrorBanner(null);
     }
     if (imgEl) imgEl.style.display = "none";
 
     if (blurVid) {
       if (active.fit_mode === "blur_bg") {
-        if (blurVid.dataset.mediaId !== active.media_id) {
-          blurVid.src = url;
-          blurVid.dataset.mediaId = active.media_id;
-        }
-        blurVid.style.display = "block";
-        blurVid.muted = true;
-        if (Math.abs(blurVid.currentTime - localTime) > 0.35 || !isPlaying) {
-          try {
-            blurVid.currentTime = localTime;
-          } catch {
-            // ignore
-          }
-        }
-        if (isPlaying && blurVid.paused) void blurVid.play().catch(() => {});
-        else if (!isPlaying && !blurVid.paused) blurVid.pause();
+        syncVideoElement(blurVid, {
+          mediaId: active.media_id,
+          url,
+          localTime,
+          isPlaying,
+          muted: true,
+          volume: 0,
+          objectFit: "cover",
+          driftThreshold: 0.35,
+        });
       } else {
         blurVid.style.display = "none";
         if (!blurVid.paused) blurVid.pause();
@@ -131,7 +139,11 @@ function syncStageMedia(): void {
     }
     if (blurImg) blurImg.style.display = "none";
   } else if (asset.type === "image" && imgEl) {
-    imgEl.src = url;
+    if (imgEl.dataset.mediaId !== active.media_id) {
+      imgEl.src = url;
+      imgEl.dataset.mediaId = active.media_id;
+      updateMediaErrorBanner(null);
+    }
     imgEl.style.display = "block";
     imgEl.style.objectFit = objectFit;
     if (videoEl) {
@@ -146,7 +158,10 @@ function syncStageMedia(): void {
         blurImg.style.display = "none";
       }
     }
-    if (blurVid) blurVid.style.display = "none";
+    if (blurVid) {
+      blurVid.style.display = "none";
+      if (!blurVid.paused) blurVid.pause();
+    }
   }
 }
 
@@ -162,7 +177,8 @@ function tickPlayback(ts: number): void {
     isPlaying = false;
     lastFrameTs = 0;
     audioPool.pauseAll();
-    render();
+    updatePlayButtonUi();
+    updatePlayheadVisuals();
     return;
   }
   updatePlayheadVisuals();
@@ -176,12 +192,14 @@ function togglePlay(): void {
     lastFrameTs = 0;
     if (rafId) cancelAnimationFrame(rafId);
     audioPool.pauseAll();
-    render();
+    updatePlayButtonUi();
+    syncStageMedia();
   } else {
     if (playhead >= state.summary.total_duration) playhead = 0;
     isPlaying = true;
     lastFrameTs = 0;
-    render();
+    updatePlayButtonUi();
+    updatePlayheadVisuals();
     rafId = requestAnimationFrame(tickPlayback);
   }
 }
@@ -227,12 +245,14 @@ function renderOverlaysOnly(): void {
     : [];
 
   let html = "";
+  const textFontSize = isVertical ? "clamp(11px, 5.2cqw, 17px)" : "clamp(12px, 3.2cqw, 19px)";
+  const subFontSize = isVertical ? "clamp(11px, 4.6cqw, 16px)" : "clamp(11px, 2.7cqw, 16px)";
   for (const ov of activeTexts) {
     const pos = textPositionStyle(ov, isVertical);
     const bg = ov.style.bg_color ? `background:${ov.style.bg_color};` : "";
     const shadow = ov.style.bg_color ? "" : "text-shadow: 0 2px 6px rgba(0,0,0,0.9);";
     const weight = ov.style.bold ? "700" : "400";
-    html += `<div class="text-overlay-item" style="${pos}${bg}${shadow}font-family:'${ov.style.font}',sans-serif;color:${ov.style.color};font-weight:${weight};font-size:${isVertical ? "15px" : "18px"};">${escapeHtml(ov.text)}</div>`;
+    html += `<div class="text-overlay-item" style="${pos}${bg}${shadow}font-family:'${ov.style.font}',sans-serif;color:${ov.style.color};font-weight:${weight};font-size:${textFontSize};">${escapeHtml(ov.text)}</div>`;
   }
 
   for (const sub of activeSubs) {
@@ -242,7 +262,7 @@ function renderOverlaysOnly(): void {
     const right = isVertical ? "14.8%" : "8%";
     const bottom = isVertical ? "24%" : "6%";
     const font = proj.subtitles.font || "Segoe UI";
-    html += `<div class="subtitle-overlay" style="left:${left};right:${right};bottom:${bottom};font-family:'${font}',sans-serif;font-size:${isVertical ? "14px" : "15px"};"><span class="${cls}">${escapeHtml(sub.text)}</span></div>`;
+    html += `<div class="subtitle-overlay" style="left:${left};right:${right};bottom:${bottom};font-family:'${font}',sans-serif;font-size:${subFontSize};"><span class="${cls}">${escapeHtml(sub.text)}</span></div>`;
   }
 
   layer.innerHTML = html;
@@ -264,10 +284,12 @@ function renderInspector(): string {
     .map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`)
     .join("");
 
+  const closeBtn = `<button id="btn-close-inspector" class="narrow-only" title="Cerrar inspector">✕</button>`;
+
   if (selection.kind === "clip") {
     const selId = selection.id;
     const clip = proj.video_track.find((c) => c.id === selId);
-    if (!clip) return `<div class="inspector"><p>Selecciona un elemento en la línea de tiempo.</p></div>`;
+    if (!clip) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento en la línea de tiempo.</p></aside>`;
     const idx = proj.video_track.findIndex((c) => c.id === clip.id);
     const isLast = idx === proj.video_track.length - 1;
     const transType = clip.transition_out?.type ?? "";
@@ -275,7 +297,7 @@ function renderInspector(): string {
 
     return `
       <aside class="inspector">
-        <h3>Clip ${clip.id} (${clip.media_id})</h3>
+        <div class="inspector-header"><h3>Clip ${clip.id} (${clip.media_id})</h3>${closeBtn}</div>
         <div class="field-row">
           <div class="field"><label>Inicio origen (s)</label><input id="inp-in" type="number" step="0.1" min="0" value="${clip.source_in}" /></div>
           <div class="field"><label>Fin origen (s)</label><input id="inp-out" type="number" step="0.1" min="0.1" value="${clip.source_out}" /></div>
@@ -333,10 +355,10 @@ function renderInspector(): string {
   if (selection.kind === "audio") {
     const selId = selection.id;
     const ac = proj.audio_track.find((a) => a.id === selId);
-    if (!ac) return `<aside class="inspector"><p>Selecciona un elemento.</p></aside>`;
+    if (!ac) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento.</p></aside>`;
     return `
       <aside class="inspector">
-        <h3>Audio ${ac.id} (${ac.media_id})</h3>
+        <div class="inspector-header"><h3>Audio ${ac.id} (${ac.media_id})</h3>${closeBtn}</div>
         <div class="field-row">
           <div class="field"><label>Inicio timeline (s)</label><input id="inp-a-start" type="number" step="0.1" min="0" value="${ac.start_at}" /></div>
           <div class="field"><label>Volumen</label><input id="inp-a-vol" type="number" step="0.05" min="0" max="2" value="${ac.volume}" /></div>
@@ -363,10 +385,10 @@ function renderInspector(): string {
   if (selection.kind === "text") {
     const selId = selection.id;
     const ov = proj.text_track.find((t) => t.id === selId);
-    if (!ov) return `<aside class="inspector"><p>Selecciona un elemento.</p></aside>`;
+    if (!ov) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento.</p></aside>`;
     return `
       <aside class="inspector">
-        <h3>Texto ${ov.id}</h3>
+        <div class="inspector-header"><h3>Texto ${ov.id}</h3>${closeBtn}</div>
         <div class="field"><label>Contenido</label><textarea id="inp-t-text" rows="2">${escapeHtml(ov.text)}</textarea></div>
         <div class="field-row">
           <div class="field"><label>Inicio (s)</label><input id="inp-t-start" type="number" step="0.1" min="0" value="${ov.start}" /></div>
@@ -396,10 +418,10 @@ function renderInspector(): string {
   if (selection.kind === "subtitle") {
     const selId = selection.id;
     const sub = proj.subtitles.items.find((s) => s.id === selId);
-    if (!sub) return `<aside class="inspector"><p>Selecciona un elemento.</p></aside>`;
+    if (!sub) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento.</p></aside>`;
     return `
       <aside class="inspector">
-        <h3>Subtítulo ${sub.id}</h3>
+        <div class="inspector-header"><h3>Subtítulo ${sub.id}</h3>${closeBtn}</div>
         <div class="field"><label>Texto</label><textarea id="inp-s-text" rows="2">${escapeHtml(sub.text)}</textarea></div>
         <div class="field-row">
           <div class="field"><label>Inicio (s)</label><input id="inp-s-start" type="number" step="0.1" min="0" value="${sub.start}" /></div>
@@ -416,7 +438,7 @@ function renderInspector(): string {
   // Sin selección: propiedades globales de subtítulos y acciones rápidas
   return `
     <aside class="inspector">
-      <h3>Propiedades del proyecto</h3>
+      <div class="inspector-header"><h3>Propiedades del proyecto</h3>${closeBtn}</div>
       <div class="field">
         <label>Estilo global de subtítulos</label>
         <select id="inp-sub-preset">
@@ -540,7 +562,7 @@ function render(): void {
         </div>`
       : "";
 
-  const stageAspect = isVertical ? "aspect-ratio: 9 / 16; height: 100%;" : "aspect-ratio: 16 / 9; width: min(100%, 720px);";
+  const stageClass = isVertical ? "vertical" : "landscape";
 
   const renderModalHtml = renderModalOpen
     ? `<div class="render-modal">
@@ -596,19 +618,23 @@ function render(): void {
           <button id="btn-undo" ${!state.can_undo ? "disabled" : ""}>↶ Deshacer</button>
           <button id="btn-redo" ${!state.can_redo ? "disabled" : ""}>↷ Rehacer</button>
           <button id="btn-safe" class="${showSafeZones ? "active-toggle" : ""}">Zonas seguras</button>
+          <button id="btn-toggle-inspector" class="narrow-only ${inspectorOpen ? "active-toggle" : ""}">Inspector</button>
           <button id="btn-open-render" class="primary">Exportar MP4</button>
         </div>
       </header>
 
-      <main class="workspace">
+      <main class="workspace ${inspectorOpen ? "inspector-open" : ""}" id="workspace">
         <section class="stage-wrap">
-          <div class="stage" style="${stageAspect}">
-            <video id="stage-blur-video" class="blur-backdrop" playsinline muted style="display:none;"></video>
-            <img id="stage-blur-image" class="blur-backdrop" alt="" style="display:none;" />
-            <video id="stage-video" playsinline style="display:none;"></video>
-            <img id="stage-image" class="stage-media" alt="" style="display:none;" />
-            <div id="overlay-layer" class="overlay-layer"></div>
-            ${safeZonesHtml}
+          <div class="stage-bounds">
+            <div class="stage ${stageClass}">
+              <video id="stage-blur-video" class="blur-backdrop" playsinline muted style="display:none;"></video>
+              <img id="stage-blur-image" class="blur-backdrop" alt="" style="display:none;" />
+              <video id="stage-video" class="stage-media" playsinline preload="auto" style="display:none;"></video>
+              <img id="stage-image" class="stage-media" alt="" style="display:none;" />
+              <div id="media-error-banner" class="media-error-banner" style="display:${mediaErrorMsg ? "block" : "none"};">${mediaErrorMsg ? escapeHtml(mediaErrorMsg) : ""}</div>
+              <div id="overlay-layer" class="overlay-layer"></div>
+              ${safeZonesHtml}
+            </div>
           </div>
         </section>
         ${renderInspector()}
@@ -655,6 +681,39 @@ function bindEvents(): void {
   document.getElementById("btn-safe")?.addEventListener("click", () => {
     showSafeZones = !showSafeZones;
     render();
+  });
+  const toggleInspector = (next?: boolean): void => {
+    inspectorOpen = next ?? !inspectorOpen;
+    document.getElementById("workspace")?.classList.toggle("inspector-open", inspectorOpen);
+    document.getElementById("btn-toggle-inspector")?.classList.toggle("active-toggle", inspectorOpen);
+  };
+  document.getElementById("btn-toggle-inspector")?.addEventListener("click", () => toggleInspector());
+  document.getElementById("btn-close-inspector")?.addEventListener("click", () => toggleInspector(false));
+
+  const stageVideo = document.getElementById("stage-video") as HTMLVideoElement | null;
+  const stageBlurVideo = document.getElementById("stage-blur-video") as HTMLVideoElement | null;
+  const stageImage = document.getElementById("stage-image") as HTMLImageElement | null;
+  stageVideo?.addEventListener("loadedmetadata", () => {
+    applyPendingVideoSeek(stageVideo);
+  });
+  stageVideo?.addEventListener("loadeddata", () => {
+    updateMediaErrorBanner(null);
+  });
+  stageVideo?.addEventListener("error", () => {
+    if (stageVideo.src) {
+      updateMediaErrorBanner(formatVideoError(stageVideo.error?.code));
+    }
+  });
+  stageBlurVideo?.addEventListener("loadedmetadata", () => {
+    applyPendingVideoSeek(stageBlurVideo);
+  });
+  stageImage?.addEventListener("load", () => {
+    updateMediaErrorBanner(null);
+  });
+  stageImage?.addEventListener("error", () => {
+    if (stageImage.src) {
+      updateMediaErrorBanner("No se pudo cargar la imagen en la vista previa.");
+    }
   });
   document.getElementById("btn-play")?.addEventListener("click", togglePlay);
   document.getElementById("btn-open-render")?.addEventListener("click", () => {
@@ -719,6 +778,7 @@ function bindEvents(): void {
       const kind = el.dataset.kind as Selection["kind"];
       const id = el.dataset.id!;
       selection = { kind, id } as Selection;
+      if (window.innerWidth <= 760) inspectorOpen = true;
       render();
     });
   });

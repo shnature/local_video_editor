@@ -31,25 +31,38 @@ html, body, #app {
 
 .layout {
   display: grid;
-  grid-template-rows: 48px 1fr 220px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) 210px;
   height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 /* Barra superior */
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
+  padding: 6px 12px;
+  min-height: 44px;
+  min-width: 0;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
-  gap: 10px;
+  gap: 6px 10px;
 }
 
 .topbar-left, .topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px;
+}
+
+.narrow-only {
+  display: none;
 }
 
 .brand {
@@ -120,21 +133,34 @@ button.active-toggle {
 /* Área central: reproductor + inspector */
 .workspace {
   display: grid;
-  grid-template-columns: 1fr 290px;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
+  position: relative;
 }
 
 .stage-wrap {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 10px;
   background: #090b0f;
   position: relative;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+.stage-bounds {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .stage {
@@ -143,17 +169,27 @@ button.active-toggle {
   border: 1px solid var(--border-color);
   border-radius: 8px;
   overflow: hidden;
-  max-width: 100%;
-  max-height: 100%;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  container-type: inline-size;
 }
 
-.stage video, .stage img.stage-media {
+.stage.vertical {
+  width: min(100cqw, calc(100cqh * 9 / 16));
+  aspect-ratio: 9 / 16;
+}
+
+.stage.landscape {
+  width: min(100cqw, calc(100cqh * 16 / 9), 960px);
+  aspect-ratio: 16 / 9;
+}
+
+.stage .stage-media {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
+  z-index: 2;
 }
 
 .stage .blur-backdrop {
@@ -164,6 +200,22 @@ button.active-toggle {
   object-fit: cover;
   filter: blur(18px) brightness(0.75);
   pointer-events: none;
+  z-index: 1;
+}
+
+.media-error-banner {
+  position: absolute;
+  inset: 12% 8% auto 8%;
+  background: rgba(15, 17, 21, 0.88);
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  color: #fecaca;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .overlay-layer {
@@ -171,6 +223,7 @@ button.active-toggle {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
+  z-index: 3;
 }
 
 .text-overlay-item {
@@ -211,6 +264,7 @@ button.active-toggle {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  z-index: 4;
 }
 
 .safe-zone-box {
@@ -233,6 +287,14 @@ button.active-toggle {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+}
+
+.inspector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .inspector h3 {
@@ -270,16 +332,20 @@ button.active-toggle {
   border-top: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .timeline-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   padding: 6px 12px;
   border-bottom: 1px solid var(--border-color);
-  gap: 8px;
+  min-width: 0;
+  gap: 6px 8px;
 }
 
 .time-readout {
@@ -290,6 +356,7 @@ button.active-toggle {
 
 .timeline-scroll {
   flex: 1;
+  min-width: 0;
   overflow: auto;
   position: relative;
   padding: 6px 12px 12px 84px;
@@ -446,7 +513,7 @@ button.active-toggle {
 }
 
 .render-card {
-  width: 360px;
+  width: min(360px, 92vw);
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: 10px;
@@ -454,4 +521,34 @@ button.active-toggle {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+@media (max-width: 760px) {
+  .layout {
+    grid-template-rows: auto minmax(0, 1fr) 190px;
+  }
+
+  .narrow-only {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace .inspector {
+    display: none;
+  }
+
+  .workspace.inspector-open .inspector {
+    display: flex;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(290px, 88%);
+    z-index: 20;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.65);
+  }
 }
