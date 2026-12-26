@@ -25,7 +25,7 @@ export class EditorBridge {
     const inIframe = window.parent !== window;
     if (inIframe) {
       try {
-        const app = new App({ name: "videdit", version: "0.4.261226" }, {});
+        const app = new App({ name: "videdit", version: "0.6.261226" }, {});
         app.ontoolresult = (result: unknown) => {
           const r = result as { structuredContent?: EditorStatePayload };
           if (r?.structuredContent) {

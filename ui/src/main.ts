@@ -1,4 +1,5 @@
 import "./styles.css";
+import { AudioTrackPool } from "./audio_sync";
 import { EditorBridge } from "./bridge";
 import type {
   ClipSummary,
@@ -9,6 +10,7 @@ import type {
 } from "./types";
 
 const root = document.getElementById("app")!;
+const audioPool = new AudioTrackPool();
 
 let state: EditorStatePayload | null = null;
 let selection: Selection = { kind: "none" };
@@ -65,7 +67,12 @@ function syncStageMedia(): void {
   const imgEl = document.getElementById("stage-image") as HTMLImageElement | null;
   const blurVid = document.getElementById("stage-blur-video") as HTMLVideoElement | null;
   const blurImg = document.getElementById("stage-blur-image") as HTMLImageElement | null;
-  if (!state?.project || !state.summary) return;
+  if (!state?.project || !state.summary) {
+    audioPool.clear();
+    return;
+  }
+
+  audioPool.sync(state.project.audio_track, playhead, isPlaying, (id) => bridge.mediaUrl(id));
 
   const active = getActiveClip(playhead);
   if (!active) return;
@@ -154,6 +161,7 @@ function tickPlayback(ts: number): void {
     playhead = total;
     isPlaying = false;
     lastFrameTs = 0;
+    audioPool.pauseAll();
     render();
     return;
   }
@@ -167,6 +175,7 @@ function togglePlay(): void {
     isPlaying = false;
     lastFrameTs = 0;
     if (rafId) cancelAnimationFrame(rafId);
+    audioPool.pauseAll();
     render();
   } else {
     if (playhead >= state.summary.total_duration) playhead = 0;
@@ -332,6 +341,13 @@ function renderInspector(): string {
           <div class="field"><label>Inicio timeline (s)</label><input id="inp-a-start" type="number" step="0.1" min="0" value="${ac.start_at}" /></div>
           <div class="field"><label>Volumen</label><input id="inp-a-vol" type="number" step="0.05" min="0" max="2" value="${ac.volume}" /></div>
         </div>
+        <div class="field">
+          <label>Silenciado</label>
+          <select id="inp-a-muted">
+            <option value="false" ${!ac.muted ? "selected" : ""}>No</option>
+            <option value="true" ${ac.muted ? "selected" : ""}>Sí</option>
+          </select>
+        </div>
         <div class="field-row">
           <div class="field"><label>Fade in (s)</label><input id="inp-a-fi" type="number" step="0.1" min="0" value="${ac.fade_in}" /></div>
           <div class="field"><label>Fade out (s)</label><input id="inp-a-fo" type="number" step="0.1" min="0" value="${ac.fade_out}" /></div>
@@ -436,6 +452,7 @@ function render(): void {
   }
 
   if (!state.has_project || !state.project || !state.summary) {
+    audioPool.clear();
     root.innerHTML = `
       <div class="empty-state">
         <h2>videdit — Editor de Video Local</h2>
@@ -741,6 +758,7 @@ function bindEvents(): void {
       void bridge.updateAudio(audioId, {
         start_at: Number((document.getElementById("inp-a-start") as HTMLInputElement).value),
         volume: Number((document.getElementById("inp-a-vol") as HTMLInputElement).value),
+        muted: (document.getElementById("inp-a-muted") as HTMLSelectElement).value === "true",
         fade_in: Number((document.getElementById("inp-a-fi") as HTMLInputElement).value),
         fade_out: Number((document.getElementById("inp-a-fo") as HTMLInputElement).value),
       });

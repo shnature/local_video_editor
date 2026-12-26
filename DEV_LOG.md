@@ -375,3 +375,26 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 
 ### Verificación
 - N/A
+
+---
+
+## 2026-12-26 — Spec 006: Implementación y validación completa (`v0.6.261226`)
+
+### Archivos creados
+- `ui/src/audio_sync.ts` — Lógica pura `computeAudioClipState` (`start_at`, `source_in`, `fade_in`/`fade_out`, clamp `[0.0, 1.0]`, `muted`) y gestor persistente `AudioTrackPool` fuera de `root.innerHTML`.
+- `ui/src/audio_sync.test.ts` — Pruebas unitarias nativas de Node (`node --test`).
+- `specs/006_fix_ui_audio_track_playback/VALIDATION.md` — Registro de validación de Spec 006.
+
+### Archivos modificados
+- `pyproject.toml`, `src/videdit/__init__.py`, `ui/package.json`, `ui/src/bridge.ts` — Versión `0.6.261226` y script `npm test`.
+- `ui/tsconfig.json` — Habilitado `allowImportingTsExtensions` y excluido `src/**/*.test.ts` del build.
+- `ui/src/main.ts` — Integrado `AudioTrackPool` en `syncStageMedia()`, `togglePlay()`, fin de reproducción y estado vacío; añadido control `Silenciado` (`muted`) en el inspector de Audio.
+- `src/videdit/ui_dist/index.html` — Recompilado (`494.46 kB`).
+- `tests/test_server_and_ui.py` — Añadida cobertura REST de `audio_track` (`POST /api/audio`, `PATCH /api/audio/{id}` con `muted`, `undo`/`redo`).
+
+### Verificación
+- `cd ui && npm test` → **3 passed, 0 failed**.
+- `cd ui && npm run build` → compilado `src/videdit/ui_dist/index.html` (`494.46 kB`, 0 errores TS).
+- `.venv\Scripts\pytest.exe -v` → **36 passed in 13.85s, 0 warnings**.
+- `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
+- Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.

@@ -8,7 +8,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from videdit.core.editor import add_clip, add_text, import_media
+from videdit.core.editor import add_audio_clip, add_clip, add_text, import_media
 from videdit.core.history import ProjectSession
 from videdit.core.storage import save_project
 from videdit.mcp_server.server import create_mcp_server
@@ -91,13 +91,24 @@ def test_web_server_rest_range_streaming_thumbnails_and_ws(tmp_path: Path) -> No
         assert t_resp.json()["summary"]["text_count"] == 1
         assert t_resp.json()["can_undo"] is True
 
+        # Audio track: añadir, mutear/desmutear y streaming Range sobre el audio
+        a_resp = client.post(
+            "/api/audio",
+            json={"media_id": "m1", "start_at": 0.2, "volume": 0.5, "fade_in": 0.1},
+        )
+        assert a_resp.status_code == 200
+        assert a_resp.json()["summary"]["audio_clip_count"] == 1
+        a_upd = client.patch("/api/audio/a1", json={"muted": True, "volume": 0.7})
+        assert a_upd.status_code == 200
+        assert a_upd.json()["project"]["audio_track"][0]["muted"] is True
+
         u_resp = client.post("/api/undo")
         assert u_resp.status_code == 200
-        assert u_resp.json()["summary"]["text_count"] == 0
+        assert u_resp.json()["project"]["audio_track"][0]["muted"] is False
 
         r_resp = client.post("/api/redo")
         assert r_resp.status_code == 200
-        assert r_resp.json()["summary"]["text_count"] == 1
+        assert r_resp.json()["project"]["audio_track"][0]["muted"] is True
 
         # WebSocket recibe notificación al editar desde disco (p. ej. Antigravity/CLI)
         with client.websocket_connect("/ws") as ws:

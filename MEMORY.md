@@ -3,7 +3,7 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 
 ## Estado actual
 - **Fases 1–5 (`v0.1`–`v0.5.261226`) + fix ASR (`f3988d9`) en `main`:** 36 tests en verde.
-- **Spec 006 en curso** en rama `spec/006-fix-ui-audio-track-playback`: `spec.md` y `PLAN.md` redactados para reproducir y sincronizar `audio_track` en la vista previa de la UI (`v0.6.261226`).
+- **Spec 006 (`v0.6.261226`) implementada y validada** en rama `spec/006-fix-ui-audio-track-playback` (3 tests Node + 36 tests Python en verde; `AudioTrackPool` sincronizado con `playhead`, fades y `muted` en UI `494 kB`); pendiente aprobación para commit/push y merge a `main`.
 - Entorno: `uv 0.13.12` (`.venv` Python 3.12.12), `Gyan.FFmpeg 9.1`, `Node v26.15.0` / `npm 11.21.3`.
 
 ## Decisiones (y por qué)
@@ -24,4 +24,4 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 - `faster-whisper 1.2.1` + `av 19.1.0` falla en `av.open(metadata_errors="ignore")`; `transcribe.py` carga el WAV 16 kHz PCM16 directo con `wave` + `numpy` (`float32`), evitando PyAV por completo.
 
 ## Próximos pasos
-- Confirmar `PLAN.md` de Spec 006, comitear/pushear docs e implementar/validar `v0.6.261226` en `spec/006-fix-ui-audio-track-playback`.
+- Tras aprobación del usuario: comitear/pushear Spec 006 en `spec/006-fix-ui-audio-track-playback` y mergear a `main` con tag `v0.6.261226`.
