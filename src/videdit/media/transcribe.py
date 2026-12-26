@@ -181,6 +181,18 @@ def extract_audio_wav(
     return resolved_wav
 
 
+def _load_wav_float32(wav_path: Path):
+    """Lee un WAV PCM16 mono 16 kHz como array float32 [-1, 1] sin depender de PyAV."""
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(wav_path), "rb") as wf:
+        raw_frames = wf.readframes(wf.getnframes())
+    samples = np.frombuffer(raw_frames, dtype=np.int16).astype(np.float32) / 32768.0
+    return samples
+
+
 def transcribe_audio_file(
     wav_path: Path,
     model_size: str = "small",
@@ -197,21 +209,25 @@ def transcribe_audio_file(
             "Instálalo con: uv pip install faster-whisper (o uv sync --extra asr)."
         ) from exc
 
-    model = WhisperModel(model_size, device=device, compute_type=compute_type)
-    raw_segments, info = model.transcribe(str(wav_path), language=language, vad_filter=True)
-    segments: list[TranscriptSegment] = []
-    for seg in raw_segments:
-        text = (seg.text or "").strip()
-        if text and seg.end > seg.start:
-            segments.append(
-                TranscriptSegment(
-                    start=round(float(seg.start), 3),
-                    end=round(float(seg.end), 3),
-                    text=text,
+    try:
+        audio_array = _load_wav_float32(wav_path)
+        model = WhisperModel(model_size, device=device, compute_type=compute_type)
+        raw_segments, info = model.transcribe(audio_array, language=language, vad_filter=True)
+        segments: list[TranscriptSegment] = []
+        for seg in raw_segments:
+            text = (seg.text or "").strip()
+            if text and seg.end > seg.start:
+                segments.append(
+                    TranscriptSegment(
+                        start=round(float(seg.start), 3),
+                        end=round(float(seg.end), 3),
+                        text=text,
+                    )
                 )
-            )
-    detected_lang = getattr(info, "language", language)
-    return segments, detected_lang
+        detected_lang = getattr(info, "language", language)
+        return segments, detected_lang
+    except Exception as exc:
+        raise MediaError(f"Error al transcribir con faster-whisper: {exc}") from exc
 
 
 def generate_auto_subtitles(
