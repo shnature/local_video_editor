@@ -333,6 +333,13 @@ def _build_parser() -> argparse.ArgumentParser:
     # mcp
     sub.add_parser("mcp", help="Inicia el servidor MCP de videdit (transporte stdio para Google Antigravity).")
 
+    # ui
+    p_ui = sub.add_parser("ui", help="Abre la interfaz visual ligera (Timeline + Reproductor) en el navegador local.")
+    p_ui.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_ui.add_argument("--host", type=str, default="127.0.0.1", help="Host local (por defecto: 127.0.0.1).")
+    p_ui.add_argument("--port", type=int, default=8765, help="Puerto local (por defecto: 8765).")
+    p_ui.add_argument("--no-open", action="store_true", help="No abrir automáticamente el navegador.")
+
     # install-plugin
     p_inst = sub.add_parser(
         "install-plugin",
@@ -737,6 +744,17 @@ def _dispatch(args: argparse.Namespace) -> None:
         from videdit.mcp_server.server import main as run_mcp_main
 
         run_mcp_main()
+        return
+
+    if args.command == "ui":
+        from videdit.server.runner import run_ui_server
+
+        run_ui_server(
+            project_path=args.project,
+            host=args.host,
+            port=args.port,
+            open_browser=not args.no_open,
+        )
         return
 
     if args.command == "install-plugin":

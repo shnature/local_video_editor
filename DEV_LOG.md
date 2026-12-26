@@ -251,3 +251,24 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 
 ### Verificación
 - N/A
+
+---
+
+## 2026-12-26 — Fase 4: Implementación y validación completa (Spec 004, `v0.4.261226`)
+
+### Archivos creados
+- `src/videdit/server/__init__.py`, `thumbnails.py`, `streaming.py`, `app.py`, `runner.py` — Servidor FastAPI local (`127.0.0.1`), streaming HTTP `Range` (`200`/`206`/`416`), miniaturas JPEG cacheadas, API REST completa, WebSocket `/ws` con watcher de `project.json`, `LocalMediaServer` y `run_ui_server`.
+- `ui/` (`package.json`, `tsconfig.json`, `vite.config.ts`, `index.html`, `src/types.ts`, `src/bridge.ts`, `src/styles.css`, `src/main.ts`) — Frontend ligero TypeScript + Vite (`vite-plugin-singlefile` + `@modelcontextprotocol/ext-apps`) compilado en `src/videdit/ui_dist/index.html` (`492.30 kB`).
+- `tests/test_server_and_ui.py` — Pruebas de FastAPI, streaming `Range`, miniaturas, WebSocket y MCP App (`ui://videdit/editor.html`, `open_editor_ui`, `get_editor_state`).
+- `specs/004_fase4_interfaz_visual_ligera/VALIDATION.md` — Registro de validación de Spec 004.
+
+### Archivos modificados
+- `pyproject.toml`, `src/videdit/__init__.py`, `.gitignore` — Versión `0.4.261226`, dependencias `fastapi>=0.115`, `websockets>=14.0`, `httpx>=0.27` (dev) e ignorado de `ui/node_modules/` y `ui/dist/`.
+- `src/videdit/mcp_server/server.py` — Añadido recurso `ui://videdit/editor.html`, herramienta `open_editor_ui` (`aux_pane` + `global`) y `get_editor_state` (`visibility: ["app"]`).
+- `src/videdit/cli.py`, `antigravity-plugin/skills/video-editor/SKILL.md` — Añadido subcomando `videdit ui` y documentación de `open_editor_ui`.
+
+### Verificación
+- `cd ui && npm run build` → compilado `src/videdit/ui_dist/index.html` (`492.30 kB`, 0 errores TS).
+- `.venv\Scripts\pytest.exe -v` → **32 passed in 12.57s, 0 warnings**.
+- `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
+- Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.

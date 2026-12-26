@@ -42,4 +42,5 @@ Esta skill enseña el flujo recomendado para operar las herramientas MCP del ser
    - `add_text(...)` para títulos/rótulos.
    - `import_srt(...)` o `set_subtitles(...)` + `set_subtitle_style(style_preset=..., burn_in=True)`.
 6. **Autoverificación visual:** llama a `render_preview_frame(at_seconds=..., output_path=...)` en instantes clave (donde haya título + subtítulo o transición) e inspecciona la imagen con `read_file`.
-7. **Render final:** llama a `render_video(output_path=..., quality="standard")` (o `background=True` + `get_render_status(job_id)` en videos largos).
+7. **Revisión interactiva (opcional):** llama a `open_editor_ui()` para abrir la interfaz visual ligera (reproductor con overlays, zonas seguras y línea de tiempo de 4 carriles) directamente en el Side Pane de Antigravity.
+8. **Render final:** llama a `render_video(output_path=..., quality="standard")` (o `background=True` + `get_render_status(job_id)` en videos largos).

@@ -8,3 +8,5 @@ build/
 projects/
 *.mp4
 *.tmp
+ui/node_modules/
+ui/dist/
