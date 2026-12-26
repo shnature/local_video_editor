@@ -1,4 +1,4 @@
-"""Presets de proyecto, modos de encuadre, perfiles de calidad y tipos de media."""
+"""Presets de proyecto, modos de encuadre, transiciones, textos, subtítulos y perfiles de calidad."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -28,6 +28,28 @@ class MediaType(str, Enum):
     AUDIO = "audio"
 
 
+class TransitionType(str, Enum):
+    CROSSFADE = "crossfade"
+    FADE_BLACK = "fade_black"
+    SLIDE_LEFT = "slide_left"
+    SLIDE_RIGHT = "slide_right"
+    WIPE_LEFT = "wipe_left"
+    WIPE_RIGHT = "wipe_right"
+
+
+class TextPosition(str, Enum):
+    TOP_SAFE = "top_safe"
+    CENTER = "center"
+    BOTTOM_SAFE = "bottom_safe"
+    LOWER_THIRD = "lower_third"
+    CUSTOM = "custom"
+
+
+class SubtitleStylePreset(str, Enum):
+    YOUTUBE_CLASSIC = "youtube_classic"
+    REELS_BOLD = "reels_bold"
+
+
 @dataclass(frozen=True)
 class QualityProfile:
     preset: str
@@ -46,6 +68,15 @@ QUALITY_PROFILES: dict[RenderQuality, QualityProfile] = {
     RenderQuality.HIGH: QualityProfile(preset="slow", crf=16, audio_bitrate="256k"),
 }
 
+XFADE_MAP: dict[TransitionType, str] = {
+    TransitionType.CROSSFADE: "fade",
+    TransitionType.FADE_BLACK: "fadeblack",
+    TransitionType.SLIDE_LEFT: "slideleft",
+    TransitionType.SLIDE_RIGHT: "slideright",
+    TransitionType.WIPE_LEFT: "wipeleft",
+    TransitionType.WIPE_RIGHT: "wiperight",
+}
+
 SUPPORTED_EXTENSIONS: dict[str, MediaType] = {
     ".mp4": MediaType.VIDEO,
     ".mov": MediaType.VIDEO,
@@ -62,6 +93,10 @@ SUPPORTED_EXTENSIONS: dict[str, MediaType] = {
 
 ALLOWED_FPS: tuple[int, ...] = (30, 60)
 DEFAULT_IMAGE_DURATION: float = 3.0
+DEFAULT_TRANSITION_DURATION: float = 0.4
+MIN_TRANSITION_DURATION: float = 0.1
+MAX_TRANSITION_DURATION: float = 2.0
+DEFAULT_FONT: str = "Segoe UI"
 
 
 def detect_media_type_from_extension(path: Path) -> MediaType | None:

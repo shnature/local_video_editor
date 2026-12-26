@@ -3,7 +3,7 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 
 ## Estado actual
 - **Fase 1 (`v0.1.261226`) completada, validada y en `main`** (commit `887fee4`, tag `v0.1.261226`, repo `shnature/local_video_editor`, 13 tests en verde).
-- **Fase 2 en curso** en rama `spec/002-fase2-transiciones-textos-subtitulos`: `spec.md` cerrado (dudas resueltas) y `PLAN.md` redactado; listo para implementar (`v0.2.261226`).
+- **Fase 2 (`v0.2.261226`) implementada y validada** en rama `spec/002-fase2-transiciones-textos-subtitulos` (25 tests en verde, verificación visual 16:9 y 9:16 OK); pendiente aprobación para commit, merge a `main` y tag `v0.2.261226`.
 - Entorno: `uv 0.13.12` (`.venv` Python 3.12.12), `Gyan.FFmpeg 9.1` (`ffmpeg`/`ffprobe`).
 
 ## Decisiones (y por qué)
@@ -19,6 +19,7 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 
 ## Aprendizajes y errores a evitar
 - En Windows, tras instalar `Gyan.FFmpeg` con `winget`, las sesiones abiertas pueden no tener aún recargado el `PATH`; `binaries.py` incluye fallback automático a `%LOCALAPPDATA%\Microsoft\WinGet\Links` y `Packages`.
+- Para encadenar `xfade` sin errores de timebase entre clips de distinto origen, normalizar siempre con `settb=AVTB` tras `fps`/`format=yuv420p`; en `ass=filename='...'` en Windows escapar `:` como `\:` sobre ruta POSIX.
 
 ## Próximos pasos
-- Confirmar `PLAN.md` de Fase 2 e implementar/validar `v0.2.261226` en `spec/002-fase2-transiciones-textos-subtitulos`.
+- Tras aprobación del usuario: comitear implementación de Fase 2, mergear a `main`, etiquetar `v0.2.261226` y pasar a **Fase 3** (Servidor MCP + Skill de Antigravity en nueva rama).
