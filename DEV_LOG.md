@@ -301,3 +301,26 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 
 ### Verificación
 - N/A
+
+---
+
+## 2026-12-26 — Fase 5: Implementación y validación completa (Spec 005, `v0.5.261226`)
+
+### Archivos creados
+- `src/videdit/media/silence.py` — Detección de silencios vía FFmpeg `silencedetect`, inversión a segmentos hablados y fusión con `padding`.
+- `src/videdit/media/transcribe.py` — Extracción WAV 16 kHz mono (sobre `media_id` o timeline compuesto usando `nullsink`), transcripción local con `faster-whisper 1.2.1` y segmentación automática de líneas (42 car. en 16:9 / 22 car. en 9:16).
+- `src/videdit/core/templates.py` — Plantillas de estilo globales `StyleTemplate` en `~/.videdit/templates.json` con guardado atómico.
+- `tests/test_phase5_features.py` — Pruebas de silencios reales con FFmpeg, auto-subtítulos, plantillas globales y herramientas MCP/CLI.
+- `specs/005_fase5_autosubtitulos_silencios_plantillas/VALIDATION.md` — Registro de validación de Spec 005.
+
+### Archivos modificados
+- `pyproject.toml`, `src/videdit/__init__.py` — Versión `0.5.261226` y extra opcional `asr = ["faster-whisper>=1.1"]`.
+- `src/videdit/core/editor.py` — Añadido `remove_clip_silences` con saneamiento automático de transiciones.
+- `src/videdit/mcp_server/server.py`, `src/videdit/cli.py` — Añadidas 7 herramientas MCP (`detect_silences`, `remove_clip_silences`, `auto_subtitles`, `save/list/apply/delete_style_template`) y subcomandos CLI (`silence`, `subtitle auto`, `template`).
+- `antigravity-plugin/mcp_config.json`, `antigravity-plugin/skills/video-editor/SKILL.md`, `README.md` — Añadido `--no-sync` en `mcp_config.json`, actualizada `SKILL.md` y actualizado `README.md` bilingüe completo (Fases 1–5).
+
+### Verificación
+- `uv pip install "faster-whisper>=1.1"` → `faster-whisper 1.2.1` instalado.
+- `.venv\Scripts\pytest.exe -v` → **36 passed in 13.88s, 0 warnings**.
+- `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
+- Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.

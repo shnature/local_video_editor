@@ -40,7 +40,8 @@ Esta skill enseña el flujo recomendado para operar las herramientas MCP del ser
    - `add_audio_clip(media_id, start_at=0.0, volume=0.15, fade_in=0.5, fade_out=1.0)` para música de fondo.
 5. **Textos y subtítulos:**
    - `add_text(...)` para títulos/rótulos.
-   - `import_srt(...)` o `set_subtitles(...)` + `set_subtitle_style(style_preset=..., burn_in=True)`.
+   - `import_srt(...)`, `set_subtitles(...)` o **`auto_subtitles(...)`** (transcripción 100% local con `faster-whisper`) + `set_subtitle_style(style_preset=..., burn_in=True)`.
+   - Usa `remove_clip_silences(clip_id)` para eliminar pausas largas de clips hablados, y `save_style_template` / `apply_style_template` para reutilizar estilos propios.
 6. **Autoverificación visual:** llama a `render_preview_frame(at_seconds=..., output_path=...)` en instantes clave (donde haya título + subtítulo o transición) e inspecciona la imagen con `read_file`.
 7. **Revisión interactiva (opcional):** llama a `open_editor_ui()` para abrir la interfaz visual ligera (reproductor con overlays, zonas seguras y línea de tiempo de 4 carriles) directamente en el Side Pane de Antigravity.
 8. **Render final:** llama a `render_video(output_path=..., quality="standard")` (o `background=True` + `get_render_status(job_id)` en videos largos).

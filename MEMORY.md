@@ -2,8 +2,7 @@
 Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aporte.
 
 ## Estado actual
-- **Fases 1–4 (`v0.1`–`v0.4.261226`, MVP completo) validadas y en `main`** (merge `a8cc888`, tag `v0.4.261226`, 32 tests en verde, UI single-file `492 kB` + MCP App).
-- **Fase 5 en curso** en rama `spec/005-fase5-autosubtitulos-silencios-plantillas`: `spec.md` cerrado (dudas resueltas) y `PLAN.md` redactado; listo para implementar (`v0.5.261226`).
+- **Fases 1–5 (`v0.1`–`v0.5.261226`, hoja de ruta completa de `DESIGN.md`) implementadas y validadas:** 36 tests en verde (silencios FFmpeg, `faster-whisper 1.2.1`, plantillas `~/.videdit/templates.json`, 46 tools MCP + MCP App + UI + CLI); Fase 5 pendiente de aprobación para commit/push y merge a `main`.
 - Entorno: `uv 0.13.12` (`.venv` Python 3.12.12), `Gyan.FFmpeg 9.1`, `Node v26.15.0` / `npm 11.21.3`.
 
 ## Decisiones (y por qué)
@@ -23,4 +22,4 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 - En `mcp 2.x` (`mcp==2.4.1`), `FastMCP` pasó a `MCPServer` (`mcp.server.mcpserver`) y `CallToolResult` expone `.structured_content`.
 
 ## Próximos pasos
-- Confirmar `PLAN.md` de Fase 5, comitear/pushear docs e implementar/validar `v0.5.261226` (silencios, `faster-whisper`, plantillas globales y `README.md`).
+- Tras aprobación del usuario: comitear/pushear Fase 5 en `spec/005-fase5-autosubtitulos-silencios-plantillas` y mergear a `main` con tag `v0.5.261226`.

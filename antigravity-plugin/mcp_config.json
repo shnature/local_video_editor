@@ -6,6 +6,7 @@
         "--directory",
         "${REPO_ROOT}",
         "run",
+        "--no-sync",
         "videdit-mcp"
       ]
     }
