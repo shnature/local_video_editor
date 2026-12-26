@@ -334,3 +334,16 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 
 ### Verificación
 - Pendiente aprobación del usuario para comitear y subir a `origin/main`.
+
+---
+
+## 2026-12-26 — Fix en `auto_subtitles` (`faster-whisper` + `PyAV 19.1.0`)
+
+### Archivos modificados
+- `src/videdit/media/transcribe.py` — Añadido `_load_wav_float32` (`wave` + `numpy`) para pasar el audio 16 kHz mono directamente como array `float32` a `WhisperModel.transcribe(...)`, evitando el `TypeError: open() got an unexpected keyword argument 'metadata_errors'` entre `faster-whisper 1.2.1` y `av 19.1.0`, y envolviendo errores inesperados en `MediaError`.
+- `MEMORY.md` — Registrado aprendizaje sobre `faster-whisper` + `av 19.1.0`.
+
+### Verificación
+- Prueba real de `transcribe_audio_file` con `faster-whisper` (`tiny`, `es`) sobre WAV sintético → `ASR_REAL_OK`.
+- `.venv\Scripts\pytest.exe tests/test_phase5_features.py -v` → **4 passed in 2.23s**.
+- Pendiente aprobación del usuario para comitear y pushear a `origin/main`.

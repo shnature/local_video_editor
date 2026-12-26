@@ -20,6 +20,7 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 - En Windows, tras instalar `Gyan.FFmpeg` con `winget`, usar fallback en `%LOCALAPPDATA%\Microsoft\WinGet\Links` (`binaries.py`); y si `videdit-mcp.exe` está activo en Antigravity, usar `uv run --no-sync` para evitar bloqueo `os error 32` al reescribir `.exe`.
 - Para encadenar `xfade` sin errores de timebase, usar siempre `settb=AVTB`; en `ass=filename='...'` en Windows escapar `:` como `\:` sobre ruta POSIX.
 - En `mcp 2.x` (`mcp==2.4.1`), `FastMCP` pasó a `MCPServer` (`mcp.server.mcpserver`) y `CallToolResult` expone `.structured_content`.
+- `faster-whisper 1.2.1` + `av 19.1.0` falla en `av.open(metadata_errors="ignore")`; `transcribe.py` carga el WAV 16 kHz PCM16 directo con `wave` + `numpy` (`float32`), evitando PyAV por completo.
 
 ## Próximos pasos
 - Tras aprobación del usuario: comitear/pushear Fase 5 en `spec/005-fase5-autosubtitulos-silencios-plantillas` y mergear a `main` con tag `v0.5.261226`.
