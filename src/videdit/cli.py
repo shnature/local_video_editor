@@ -5,22 +5,52 @@ from pathlib import Path
 import sys
 
 from videdit.core.editor import (
+    add_audio_clip,
     add_clip,
+    add_subtitle,
+    add_text,
     create_project,
+    export_srt,
     get_project_summary,
     import_media,
+    import_srt,
     move_clip,
+    remove_audio_clip,
     remove_clip,
+    remove_subtitle,
+    remove_text,
+    remove_transition,
     set_project_preset,
+    set_subtitle_style,
+    set_transition,
     split_clip,
     trim_clip,
+    update_audio_clip,
     update_clip,
+    update_subtitle,
+    update_text,
 )
 from videdit.core.storage import load_project, save_project
 from videdit.exceptions import VidEditError
+from videdit.media.fonts import list_available_fonts
+from videdit.media.preview import render_preview_frame
 from videdit.media.probe import probe_media
 from videdit.media.renderer import render_project
-from videdit.models.presets import FitMode, ProjectPreset, RenderQuality
+from videdit.models.presets import (
+    DEFAULT_FONT,
+    DEFAULT_TRANSITION_DURATION,
+    FitMode,
+    ProjectPreset,
+    RenderQuality,
+    SubtitleStylePreset,
+    TextPosition,
+    TransitionType,
+)
+
+
+def _print_warnings(warnings: list[str]) -> None:
+    for msg in warnings:
+        print(f"Aviso: {msg}")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -57,6 +87,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_inspect = sub.add_parser("inspect", help="Inspecciona los metadatos de un archivo multimedia.")
     p_inspect.add_argument("file", type=Path, help="Ruta del archivo de video, imagen o audio.")
 
+    # fonts
+    p_fonts = sub.add_parser("fonts", help="Lista las fuentes disponibles (sistema y carpeta fonts/).")
+    p_fonts.add_argument("--project", type=Path, default=None, help="Proyecto opcional para detectar fonts/ local.")
+
     # media
     p_media = sub.add_parser("media", help="Gestiona la biblioteca de media del proyecto.")
     sub_media = p_media.add_subparsers(dest="media_command", required=True)
@@ -86,6 +120,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_clip_add.add_argument("--volume", type=float, default=1.0, help="Volumen del clip (0.0 a 2.0).")
     p_clip_add.add_argument("--muted", action="store_true", help="Silenciar el audio del clip.")
+    p_clip_add.add_argument("--fade-in", type=float, default=0.0, help="Duración de fade in en segundos.")
+    p_clip_add.add_argument("--fade-out", type=float, default=0.0, help="Duración de fade out en segundos.")
     p_clip_add.add_argument("--index", type=int, default=None, help="Posición donde insertar el clip.")
 
     p_clip_trim = sub_clip.add_parser("trim", help="Recorta inicio y/o fin de un clip.")
@@ -104,11 +140,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_clip_move.add_argument("clip_id", type=str, help="ID del clip a mover.")
     p_clip_move.add_argument("--to", dest="to_index", type=int, required=True, help="Índice destino (0..N-1).")
 
-    p_clip_update = sub_clip.add_parser("update", help="Actualiza encuadre o audio de un clip.")
+    p_clip_update = sub_clip.add_parser("update", help="Actualiza encuadre, audio o fades de un clip.")
     p_clip_update.add_argument("project", type=Path, help="Ruta del archivo project.json.")
     p_clip_update.add_argument("clip_id", type=str, help="ID del clip.")
     p_clip_update.add_argument("--fit", choices=[f.value for f in FitMode], default=None, help="Nuevo modo de encuadre.")
     p_clip_update.add_argument("--volume", type=float, default=None, help="Nuevo volumen (0.0 a 2.0).")
+    p_clip_update.add_argument("--fade-in", type=float, default=None, help="Nuevo fade in en segundos.")
+    p_clip_update.add_argument("--fade-out", type=float, default=None, help="Nuevo fade out en segundos.")
     mute_group = p_clip_update.add_mutually_exclusive_group()
     mute_group.add_argument("--muted", action="store_true", help="Silenciar el clip.")
     mute_group.add_argument("--unmuted", action="store_true", help="Activar el audio del clip.")
@@ -116,6 +154,165 @@ def _build_parser() -> argparse.ArgumentParser:
     p_clip_remove = sub_clip.add_parser("remove", help="Elimina un clip del timeline.")
     p_clip_remove.add_argument("project", type=Path, help="Ruta del archivo project.json.")
     p_clip_remove.add_argument("clip_id", type=str, help="ID del clip a eliminar.")
+
+    # transition
+    p_trans = sub.add_parser("transition", help="Configura transiciones entre clips consecutivos.")
+    sub_trans = p_trans.add_subparsers(dest="transition_command", required=True)
+
+    p_trans_set = sub_trans.add_parser("set", help="Asigna una transición saliente a un clip.")
+    p_trans_set.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_trans_set.add_argument("clip_id", type=str, help="ID del clip de salida (no puede ser el último).")
+    p_trans_set.add_argument(
+        "--type",
+        dest="transition_type",
+        choices=[t.value for t in TransitionType],
+        default=TransitionType.CROSSFADE.value,
+        help="Tipo de transición (por defecto: crossfade).",
+    )
+    p_trans_set.add_argument(
+        "--duration",
+        type=float,
+        default=DEFAULT_TRANSITION_DURATION,
+        help="Duración en segundos (0.1 a 2.0).",
+    )
+
+    p_trans_rm = sub_trans.add_parser("remove", help="Elimina la transición saliente de un clip.")
+    p_trans_rm.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_trans_rm.add_argument("clip_id", type=str, help="ID del clip.")
+
+    # audio
+    p_audio = sub.add_parser("audio", help="Gestiona la pista de audio secundaria (música/narración).")
+    sub_audio = p_audio.add_subparsers(dest="audio_command", required=True)
+
+    p_audio_add = sub_audio.add_parser("add", help="Añade un clip a audio_track.")
+    p_audio_add.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_audio_add.add_argument("media_id", type=str, help="ID del recurso de audio o video con audio.")
+    p_audio_add.add_argument("--start-at", type=float, default=0.0, help="Instante de inicio en el timeline (s).")
+    p_audio_add.add_argument("--in", dest="source_in", type=float, default=0.0, help="Inicio en el archivo fuente (s).")
+    p_audio_add.add_argument("--out", dest="source_out", type=float, default=None, help="Fin en el archivo fuente (s).")
+    p_audio_add.add_argument("--volume", type=float, default=0.2, help="Volumen (por defecto: 0.2).")
+    p_audio_add.add_argument("--fade-in", type=float, default=0.0, help="Fade in en segundos.")
+    p_audio_add.add_argument("--fade-out", type=float, default=0.0, help="Fade out en segundos.")
+    p_audio_add.add_argument("--muted", action="store_true", help="Silenciar este clip de audio.")
+
+    p_audio_upd = sub_audio.add_parser("update", help="Actualiza un clip de audio_track.")
+    p_audio_upd.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_audio_upd.add_argument("audio_id", type=str, help="ID del clip de audio (p. ej. a1).")
+    p_audio_upd.add_argument("--start-at", type=float, default=None, help="Nuevo inicio en el timeline (s).")
+    p_audio_upd.add_argument("--in", dest="source_in", type=float, default=None, help="Nuevo inicio fuente (s).")
+    p_audio_upd.add_argument("--out", dest="source_out", type=float, default=None, help="Nuevo fin fuente (s).")
+    p_audio_upd.add_argument("--volume", type=float, default=None, help="Nuevo volumen.")
+    p_audio_upd.add_argument("--fade-in", type=float, default=None, help="Nuevo fade in (s).")
+    p_audio_upd.add_argument("--fade-out", type=float, default=None, help="Nuevo fade out (s).")
+    amute = p_audio_upd.add_mutually_exclusive_group()
+    amute.add_argument("--muted", action="store_true", help="Silenciar.")
+    amute.add_argument("--unmuted", action="store_true", help="Activar audio.")
+
+    p_audio_rm = sub_audio.add_parser("remove", help="Elimina un clip de audio_track.")
+    p_audio_rm.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_audio_rm.add_argument("audio_id", type=str, help="ID del clip de audio.")
+
+    p_audio_list = sub_audio.add_parser("list", help="Lista los clips en audio_track.")
+    p_audio_list.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+
+    # text
+    p_text = sub.add_parser("text", help="Gestiona overlays de texto en pantalla (text_track).")
+    sub_text = p_text.add_subparsers(dest="text_command", required=True)
+
+    p_text_add = sub_text.add_parser("add", help="Añade un texto en pantalla.")
+    p_text_add.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_text_add.add_argument("--text", required=True, help="Contenido del texto.")
+    p_text_add.add_argument("--start", type=float, required=True, help="Segundo de aparición.")
+    p_text_add.add_argument("--end", type=float, required=True, help="Segundo de desaparición.")
+    p_text_add.add_argument(
+        "--position",
+        choices=[p.value for p in TextPosition],
+        default=TextPosition.TOP_SAFE.value,
+        help="Posición (por defecto: top_safe).",
+    )
+    p_text_add.add_argument("--x", type=float, default=None, help="Coordenada X relativa (0.0 a 1.0).")
+    p_text_add.add_argument("--y", type=float, default=None, help="Coordenada Y relativa (0.0 a 1.0).")
+    p_text_add.add_argument("--font", type=str, default=DEFAULT_FONT, help=f"Fuente (por defecto: {DEFAULT_FONT}).")
+    p_text_add.add_argument("--size", type=int, default=None, help="Tamaño de fuente (px).")
+    p_text_add.add_argument("--color", type=str, default="#FFFFFF", help="Color del texto (#RRGGBB[AA]).")
+    p_text_add.add_argument("--outline-color", type=str, default="#000000", help="Color del contorno.")
+    p_text_add.add_argument("--outline-width", type=float, default=3.0, help="Grosor del contorno.")
+    p_text_add.add_argument("--bg-color", type=str, default=None, help="Color de caja de fondo (#RRGGBB[AA]).")
+    p_text_add.add_argument("--no-bold", action="store_true", help="Desactivar negrita.")
+
+    p_text_upd = sub_text.add_parser("update", help="Actualiza un texto existente.")
+    p_text_upd.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_text_upd.add_argument("text_id", type=str, help="ID del texto (p. ej. t1).")
+    p_text_upd.add_argument("--text", type=str, default=None, help="Nuevo texto.")
+    p_text_upd.add_argument("--start", type=float, default=None, help="Nuevo inicio.")
+    p_text_upd.add_argument("--end", type=float, default=None, help="Nuevo fin.")
+    p_text_upd.add_argument("--position", choices=[p.value for p in TextPosition], default=None, help="Nueva posición.")
+    p_text_upd.add_argument("--x", type=float, default=None, help="Nueva X relativa.")
+    p_text_upd.add_argument("--y", type=float, default=None, help="Nueva Y relativa.")
+    p_text_upd.add_argument("--font", type=str, default=None, help="Nueva fuente.")
+    p_text_upd.add_argument("--size", type=int, default=None, help="Nuevo tamaño.")
+    p_text_upd.add_argument("--color", type=str, default=None, help="Nuevo color.")
+    p_text_upd.add_argument("--bg-color", type=str, default=None, help="Nuevo color de fondo.")
+    p_text_upd.add_argument("--clear-bg", action="store_true", help="Quitar caja de fondo.")
+
+    p_text_rm = sub_text.add_parser("remove", help="Elimina un texto de text_track.")
+    p_text_rm.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_text_rm.add_argument("text_id", type=str, help="ID del texto.")
+
+    p_text_list = sub_text.add_parser("list", help="Lista los textos en text_track.")
+    p_text_list.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+
+    # subtitle
+    p_sub = sub.add_parser("subtitle", help="Gestiona subtítulos (.srt y estilo visual .ass).")
+    sub_sub = p_sub.add_subparsers(dest="subtitle_command", required=True)
+
+    p_sub_imp = sub_sub.add_parser("import", help="Importa subtítulos desde un archivo .srt.")
+    p_sub_imp.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_sub_imp.add_argument("srt_file", type=Path, help="Ruta del archivo .srt.")
+    p_sub_imp.add_argument("--append", action="store_true", help="Añadir en lugar de reemplazar los existentes.")
+
+    p_sub_exp = sub_sub.add_parser("export", help="Exporta los subtítulos actuales a un archivo .srt.")
+    p_sub_exp.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_sub_exp.add_argument("--out", dest="output", type=Path, required=True, help="Ruta de salida .srt.")
+
+    p_sub_add = sub_sub.add_parser("add", help="Añade un bloque individual de subtítulo.")
+    p_sub_add.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_sub_add.add_argument("--start", type=float, required=True, help="Inicio (s).")
+    p_sub_add.add_argument("--end", type=float, required=True, help="Fin (s).")
+    p_sub_add.add_argument("--text", required=True, help="Texto del subtítulo.")
+
+    p_sub_upd = sub_sub.add_parser("update", help="Edita un bloque de subtítulo.")
+    p_sub_upd.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_sub_upd.add_argument("subtitle_id", type=str, help="ID del subtítulo (p. ej. s1).")
+    p_sub_upd.add_argument("--start", type=float, default=None, help="Nuevo inicio (s).")
+    p_sub_upd.add_argument("--end", type=float, default=None, help="Nuevo fin (s).")
+    p_sub_upd.add_argument("--text", type=str, default=None, help="Nuevo texto.")
+
+    p_sub_rm = sub_sub.add_parser("remove", help="Elimina un bloque de subtítulo.")
+    p_sub_rm.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_sub_rm.add_argument("subtitle_id", type=str, help="ID del subtítulo.")
+
+    p_sub_style = sub_sub.add_parser("style", help="Configura el preset, fuente o burn-in de subtítulos.")
+    p_sub_style.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_sub_style.add_argument(
+        "--preset",
+        choices=[s.value for s in SubtitleStylePreset],
+        default=None,
+        help="Preset visual (youtube_classic o reels_bold).",
+    )
+    p_sub_style.add_argument("--font", type=str, default=None, help="Fuente personalizada para subtítulos.")
+    burn_grp = p_sub_style.add_mutually_exclusive_group()
+    burn_grp.add_argument("--burn-in", action="store_true", help="Quemar subtítulos en el video.")
+    burn_grp.add_argument("--no-burn-in", action="store_true", help="No quemar subtítulos al renderizar.")
+
+    p_sub_list = sub_sub.add_parser("list", help="Lista los subtítulos del proyecto.")
+    p_sub_list.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+
+    # preview
+    p_prev = sub.add_parser("preview", help="Extrae un fotograma de verificación en un segundo dado.")
+    p_prev.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_prev.add_argument("--at", dest="at_seconds", type=float, required=True, help="Segundo del timeline.")
+    p_prev.add_argument("--out", dest="output", type=Path, required=True, help="Archivo imagen de salida (.png/.jpg).")
 
     # summary
     p_summary = sub.add_parser("summary", help="Muestra el resumen del proyecto y su línea de tiempo.")
@@ -176,6 +373,20 @@ def _dispatch(args: argparse.Namespace) -> None:
         )
         return
 
+    if args.command == "fonts":
+        info = list_available_fonts(args.project)
+        print(f"Fuente por defecto: {info['default'][0]}")
+        print("Fuentes del sistema disponibles:")
+        for font in info["system"]:
+            print(f"  - {font}")
+        if info["custom"]:
+            print(f"Fuentes personalizadas ({info['custom_dir'][0]}):")
+            for font in info["custom"]:
+                print(f"  - {font}")
+        else:
+            print("Fuentes personalizadas: ninguna (puedes añadir archivos .ttf/.otf en una carpeta 'fonts/').")
+        return
+
     if args.command == "media":
         project = load_project(args.project)
         if args.media_command == "add":
@@ -198,6 +409,7 @@ def _dispatch(args: argparse.Namespace) -> None:
 
     if args.command == "clip":
         project = load_project(args.project)
+        warnings: list[str] = []
         if args.clip_command == "add":
             clip = add_clip(
                 project=project,
@@ -208,31 +420,44 @@ def _dispatch(args: argparse.Namespace) -> None:
                 fit_mode=FitMode(args.fit),
                 volume=args.volume,
                 muted=args.muted,
+                fade_in=args.fade_in,
+                fade_out=args.fade_out,
                 index=args.index,
+                warnings_out=warnings,
             )
             save_project(project, args.project)
             print(
                 f"Clip '{clip.id}' añadido ({clip.media_id}: {clip.source_in:.2f}s–{clip.source_out:.2f}s, "
                 f"encuadre={clip.fit_mode.value})."
             )
+            _print_warnings(warnings)
             return
         if args.clip_command == "trim":
-            clip = trim_clip(project, args.clip_id, source_in=args.source_in, source_out=args.source_out)
+            clip = trim_clip(
+                project,
+                args.clip_id,
+                source_in=args.source_in,
+                source_out=args.source_out,
+                warnings_out=warnings,
+            )
             save_project(project, args.project)
             print(f"Clip '{clip.id}' recortado a {clip.source_in:.2f}s–{clip.source_out:.2f}s.")
+            _print_warnings(warnings)
             return
         if args.clip_command == "split":
-            first, second = split_clip(project, args.clip_id, at_seconds=args.at_seconds)
+            first, second = split_clip(project, args.clip_id, at_seconds=args.at_seconds, warnings_out=warnings)
             save_project(project, args.project)
             print(
                 f"Clip dividido en '{first.id}' ({first.source_in:.2f}s–{first.source_out:.2f}s) "
                 f"y '{second.id}' ({second.source_in:.2f}s–{second.source_out:.2f}s)."
             )
+            _print_warnings(warnings)
             return
         if args.clip_command == "move":
-            move_clip(project, args.clip_id, to_index=args.to_index)
+            move_clip(project, args.clip_id, to_index=args.to_index, warnings_out=warnings)
             save_project(project, args.project)
             print(f"Clip '{args.clip_id}' movido a la posición {args.to_index}.")
+            _print_warnings(warnings)
             return
         if args.clip_command == "update":
             muted_val: bool | None = None
@@ -246,18 +471,211 @@ def _dispatch(args: argparse.Namespace) -> None:
                 fit_mode=FitMode(args.fit) if args.fit else None,
                 volume=args.volume,
                 muted=muted_val,
+                fade_in=args.fade_in,
+                fade_out=args.fade_out,
             )
             save_project(project, args.project)
             print(
                 f"Clip '{clip.id}' actualizado (encuadre={clip.fit_mode.value}, "
-                f"volumen={clip.volume}, silenciado={clip.muted})."
+                f"volumen={clip.volume}, silenciado={clip.muted}, fades={clip.fade_in:.2f}s/{clip.fade_out:.2f}s)."
             )
             return
         if args.clip_command == "remove":
-            removed = remove_clip(project, args.clip_id)
+            removed = remove_clip(project, args.clip_id, warnings_out=warnings)
             save_project(project, args.project)
             print(f"Clip '{removed.id}' eliminado de video_track.")
+            _print_warnings(warnings)
             return
+
+    if args.command == "transition":
+        project = load_project(args.project)
+        if args.transition_command == "set":
+            trans = set_transition(
+                project,
+                args.clip_id,
+                transition_type=TransitionType(args.transition_type),
+                duration=args.duration,
+            )
+            save_project(project, args.project)
+            print(f"Transición '{trans.type.value}' ({trans.duration:.2f}s) aplicada al salir de '{args.clip_id}'.")
+            return
+        if args.transition_command == "remove":
+            remove_transition(project, args.clip_id)
+            save_project(project, args.project)
+            print(f"Transición eliminada de '{args.clip_id}'.")
+            return
+
+    if args.command == "audio":
+        project = load_project(args.project)
+        if args.audio_command == "add":
+            ac = add_audio_clip(
+                project,
+                args.media_id,
+                start_at=args.start_at,
+                source_in=args.source_in,
+                source_out=args.source_out,
+                volume=args.volume,
+                muted=args.muted,
+                fade_in=args.fade_in,
+                fade_out=args.fade_out,
+            )
+            save_project(project, args.project)
+            print(
+                f"Audio '{ac.id}' añadido ({ac.media_id}, inicio={ac.start_at:.2f}s, "
+                f"dur={ac.duration:.2f}s, vol={ac.volume})."
+            )
+            return
+        if args.audio_command == "update":
+            muted_val = True if args.muted else (False if args.unmuted else None)
+            ac = update_audio_clip(
+                project,
+                args.audio_id,
+                start_at=args.start_at,
+                source_in=args.source_in,
+                source_out=args.source_out,
+                volume=args.volume,
+                muted=muted_val,
+                fade_in=args.fade_in,
+                fade_out=args.fade_out,
+            )
+            save_project(project, args.project)
+            print(f"Audio '{ac.id}' actualizado (inicio={ac.start_at:.2f}s, vol={ac.volume}, silenciado={ac.muted}).")
+            return
+        if args.audio_command == "remove":
+            removed = remove_audio_clip(project, args.audio_id)
+            save_project(project, args.project)
+            print(f"Audio '{removed.id}' eliminado de audio_track.")
+            return
+        if args.audio_command == "list":
+            if not project.audio_track:
+                print("El proyecto no tiene clips en audio_track.")
+                return
+            for ac in project.audio_track:
+                mute_tag = " [silenciado]" if ac.muted else ""
+                print(
+                    f"  {ac.id} ({ac.media_id}): inicio={ac.start_at:.2f}s, "
+                    f"origen={ac.source_in:.2f}s–{ac.source_out:.2f}s, vol={ac.volume}{mute_tag}"
+                )
+            return
+
+    if args.command == "text":
+        project = load_project(args.project)
+        if args.text_command == "add":
+            ov = add_text(
+                project,
+                text=args.text,
+                start=args.start,
+                end=args.end,
+                position=TextPosition(args.position),
+                x=args.x,
+                y=args.y,
+                font=args.font,
+                size=args.size,
+                color=args.color,
+                outline_color=args.outline_color,
+                outline_width=args.outline_width,
+                bg_color=args.bg_color,
+                bold=not args.no_bold,
+            )
+            save_project(project, args.project)
+            print(f"Texto '{ov.id}' añadido ({ov.start:.2f}s–{ov.end:.2f}s, pos={ov.position.value}): {ov.text}")
+            return
+        if args.text_command == "update":
+            ov = update_text(
+                project,
+                args.text_id,
+                text=args.text,
+                start=args.start,
+                end=args.end,
+                position=TextPosition(args.position) if args.position else None,
+                x=args.x,
+                y=args.y,
+                font=args.font,
+                size=args.size,
+                color=args.color,
+                bg_color=args.bg_color,
+                clear_bg_color=args.clear_bg,
+            )
+            save_project(project, args.project)
+            print(f"Texto '{ov.id}' actualizado ({ov.start:.2f}s–{ov.end:.2f}s): {ov.text}")
+            return
+        if args.text_command == "remove":
+            removed = remove_text(project, args.text_id)
+            save_project(project, args.project)
+            print(f"Texto '{removed.id}' eliminado de text_track.")
+            return
+        if args.text_command == "list":
+            if not project.text_track:
+                print("El proyecto no tiene textos en text_track.")
+                return
+            for ov in project.text_track:
+                print(
+                    f"  {ov.id}: {ov.start:.2f}s–{ov.end:.2f}s [{ov.position.value}, {ov.style.font}] \"{ov.text}\""
+                )
+            return
+
+    if args.command == "subtitle":
+        project = load_project(args.project)
+        if args.subtitle_command == "import":
+            items = import_srt(project, args.srt_file, append=args.append)
+            save_project(project, args.project)
+            print(f"Importados {len(items)} subtítulos desde {args.srt_file}.")
+            return
+        if args.subtitle_command == "export":
+            out_path = export_srt(project, args.output)
+            print(f"Exportados {len(project.subtitles.items)} subtítulos a {out_path}.")
+            return
+        if args.subtitle_command == "add":
+            item = add_subtitle(project, start=args.start, end=args.end, text=args.text)
+            save_project(project, args.project)
+            print(f"Subtítulo '{item.id}' añadido ({item.start:.2f}s–{item.end:.2f}s): {item.text}")
+            return
+        if args.subtitle_command == "update":
+            item = update_subtitle(project, args.subtitle_id, start=args.start, end=args.end, text=args.text)
+            save_project(project, args.project)
+            print(f"Subtítulo '{item.id}' actualizado ({item.start:.2f}s–{item.end:.2f}s): {item.text}")
+            return
+        if args.subtitle_command == "remove":
+            removed = remove_subtitle(project, args.subtitle_id)
+            save_project(project, args.project)
+            print(f"Subtítulo '{removed.id}' eliminado.")
+            return
+        if args.subtitle_command == "style":
+            burn_val = True if args.burn_in else (False if args.no_burn_in else None)
+            set_subtitle_style(
+                project,
+                style_preset=SubtitleStylePreset(args.preset) if args.preset else None,
+                burn_in=burn_val,
+                font=args.font,
+            )
+            save_project(project, args.project)
+            print(
+                f"Estilo de subtítulos actualizado: preset={project.subtitles.style_preset.value}, "
+                f"burn_in={project.subtitles.burn_in}, fuente={project.subtitles.font or DEFAULT_FONT}."
+            )
+            return
+        if args.subtitle_command == "list":
+            print(
+                f"Subtítulos (preset={project.subtitles.style_preset.value}, "
+                f"burn_in={project.subtitles.burn_in}, fuente={project.subtitles.font or DEFAULT_FONT}):"
+            )
+            if not project.subtitles.items:
+                print("  (sin subtítulos)")
+                return
+            for item in project.subtitles.items:
+                print(f"  {item.id}: {item.start:.2f}s–{item.end:.2f}s \"{item.text}\"")
+            return
+
+    if args.command == "preview":
+        project = load_project(args.project)
+        frame_path = render_preview_frame(
+            project=project,
+            project_path=args.project,
+            at_seconds=args.at_seconds,
+            output_path=args.output,
+        )
+        print(f"Fotograma extraído en {args.at_seconds:.2f}s -> {frame_path}")
+        return
 
     if args.command == "summary":
         project = load_project(args.project)
@@ -265,16 +683,23 @@ def _dispatch(args: argparse.Namespace) -> None:
         print(
             f"Proyecto: {summary['name']} (v{summary['version']})\n"
             f"Preset: {summary['preset']} ({summary['width']}x{summary['height']} @ {summary['fps']}fps)\n"
-            f"Media importada: {summary['media_count']} | Clips: {summary['clip_count']} | "
+            f"Media: {summary['media_count']} | Clips: {summary['clip_count']} | "
+            f"Audio extra: {summary['audio_clip_count']} | Textos: {summary['text_count']} | "
+            f"Subtítulos: {summary['subtitle_count']} ({summary['subtitle_style']}) | "
             f"Duración total: {summary['total_duration']:.2f}s"
         )
         for c in summary["clips"]:
             mute_tag = " [silenciado]" if c["muted"] else ""
+            trans_tag = (
+                f" -> [{c['transition_out']['type']} {c['transition_out']['duration']:.2f}s]"
+                if c["transition_out"]
+                else ""
+            )
             print(
                 f"  [{c['index']}] {c['id']} ({c['media_id']}) "
                 f"timeline {c['timeline_start']:.2f}s–{c['timeline_end']:.2f}s "
                 f"(origen {c['source_in']:.2f}s–{c['source_out']:.2f}s, "
-                f"encuadre={c['fit_mode']}, vol={c['volume']}{mute_tag})"
+                f"encuadre={c['fit_mode']}, vol={c['volume']}{mute_tag}){trans_tag}"
             )
         return
 

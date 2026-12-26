@@ -55,7 +55,7 @@ def test_compiler_builds_cover_fit_blur_and_audio_filters(tmp_path: Path) -> Non
     assert "volume=0.8000" in fc
     assert "anullsrc=r=48000:cl=stereo:d=2.000000[a1]" in fc
     assert "anullsrc=r=48000:cl=stereo:d=1.500000[a2]" in fc
-    assert "concat=n=3:v=1:a=1[vout][aout]" in fc
+    assert "concat=n=3:v=1:a=1[vbase][abase]" in fc
     assert "-preset" in cmd and "ultrafast" in cmd
     assert "-crf" in cmd and "28" in cmd
 

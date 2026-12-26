@@ -44,7 +44,7 @@ Cada fase descrita en `DESIGN.md` se desarrolla siguiendo un ciclo SDD sencillo 
 
 ## Git, ramas y versionado
 - **Una rama por spec:** el desarrollo de cada nueva spec se realiza en su propia rama (p. ej. `spec/002-fase2-...`). Solo cuando la spec esté completamente validada se hace merge a `main`.
-- **Commits con aprobación previa:** cada cambio se comitea en la rama correspondiente **únicamente tras la aprobación explícita del usuario**.
+- **Commits y push con aprobación previa:** cada cambio se comitea en la rama correspondiente **únicamente tras la aprobación explícita del usuario**, y tras cada commit aprobado se ejecuta `git push` a `origin` para mantener la rama sincronizada en GitHub.
 - **Versionado (`0.<n>.<DDMMAA>`):**
   - La Fase 1 (Spec 001) corresponde a la versión `0.1.261226`.
   - Cada nueva spec desarrollada incrementa `<n>` con el formato `0.<n>.<DDMMAA>` (día, mes y año en 2 dígitos) hasta completar todas las fases de `DESIGN.md`, actualizando `pyproject.toml` y `src/videdit/__init__.py`.
@@ -74,7 +74,7 @@ Cada fase descrita en `DESIGN.md` se desarrolla siguiendo un ciclo SDD sencillo 
   - Leer `MEMORY.md` al iniciar una sesión.
   - Seguir el flujo SDD (`spec.md` → `PLAN.md` → Implementación → Validación) en `specs/<Nombre_spec>/` para cada fase de `DESIGN.md`.
   - Desarrollar cada nueva spec en su propia rama y mergear a `main` solo tras validar.
-  - Pedir aprobación previa al usuario antes de hacer `git commit` (y `git push`/merge).
+  - Pedir aprobación previa al usuario antes de hacer `git commit` (y hacer `git push` de la rama tras cada commit aprobado; pedir también aprobación antes de mergear a `main`).
   - Mantener el versionado `0.<n>.<DDMMAA>` por cada spec.
   - Actualizar `MEMORY.md` al terminar cada tarea.
   - Actualizar `DEV_LOG.md` al terminar cada tarea y modificación, con detalle de los cambios realizados.

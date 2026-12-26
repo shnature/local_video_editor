@@ -114,3 +114,58 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 
 ### Verificación
 - Pendiente aprobación del usuario para hacer commit y tag `v0.1.261226` en `main`.
+
+---
+
+## 2026-12-26 — Fase 2: Rama `spec/002-fase2-transiciones-textos-subtitulos` y `spec.md`
+
+### Archivos creados / modificados
+- Creado `specs/002_fase2_transiciones_textos_subtitulos/spec.md` — Especificación de la Fase 2 (RF-1 a RF-20): transiciones `xfade`/`acrossfade`, fades, pista `audio_track`, textos con zonas seguras, subtítulos `.srt`/`.ass`, `render_preview_frame` y CLI ampliada.
+- Actualizado `MEMORY.md` — Estado de rama y Fase 2 en curso.
+
+### Cambios de código
+- Ninguno aún (etapa de especificación SDD en nueva rama; commit pendiente de aprobación).
+
+### Verificación
+- Rama `spec/002-fase2-transiciones-textos-subtitulos` creada desde `main` (`887fee4`).
+
+---
+
+## 2026-12-26 — Fase 2: Cierre de `spec.md` y creación de `PLAN.md`
+
+### Archivos creados / modificados
+- Modificado `specs/002_fase2_transiciones_textos_subtitulos/spec.md` — Cerradas las 2 dudas abiertas (`Segoe UI` + catálogo/carpeta `fonts/` en RF-9; limpieza automática de transiciones inválidas con aviso en RF-4).
+- Creado `specs/002_fase2_transiciones_textos_subtitulos/PLAN.md` — Plan técnico detallado de modelos, `.srt`, `fonts.py`, `ass_generator.py`, `xfade`/`acrossfade`/`amix`, `render_preview_frame`, CLI y pruebas (versión `0.2.261226`).
+- Actualizado `MEMORY.md` — Estado y decisiones de Fase 2.
+
+### Cambios de código
+- Ninguno aún (etapa de planificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- N/A
+
+---
+
+## 2026-12-26 — Fase 2: Implementación y validación completa (Spec 002, `v0.2.261226`)
+
+### Archivos creados
+- `src/videdit/core/srt.py` — Parser y serializador `.srt` (BOM UTF-8, CRLF/LF, validación de rangos).
+- `src/videdit/media/fonts.py` — Descubrimiento de fuentes Windows (`Segoe UI` por defecto) y carpeta opcional `fonts/` (`fontsdir`).
+- `src/videdit/media/ass_generator.py` — Generador `.ass` con estilos `youtube_classic` y `reels_bold`, zonas seguras 9:16, colores `#RRGGBB[AA]` → `&HAABBGGRR` y escapado de rutas Windows para FFmpeg.
+- `src/videdit/media/preview.py` — Extracción de fotogramas de verificación (`render_preview_frame`).
+- `tests/test_phase2_core.py`, `tests/test_ass_and_compiler_p2.py`, `tests/test_integration_phase2.py` — Pruebas unitarias y de integración multimedia de Fase 2.
+- `specs/002_fase2_transiciones_textos_subtitulos/VALIDATION.md` — Registro de validación de Spec 002.
+
+### Archivos modificados
+- `pyproject.toml`, `src/videdit/__init__.py` — Versión actualizada a `0.2.261226`.
+- `src/videdit/models/presets.py`, `src/videdit/models/project.py`, `src/videdit/models/__init__.py` — Nuevos modelos `Transition`, `AudioClip`, `TextStyle`, `TextOverlay`, `SubtitleItem`, `fade_in`/`fade_out` retrocompatibles con Fase 1.
+- `src/videdit/core/timeline.py`, `src/videdit/core/editor.py` — Cálculo de timeline con solapamientos `xfade`, limpieza automática `sanitize_transitions` con avisos, y CRUD de transiciones, `audio_track`, `text_track` y `subtitles`.
+- `src/videdit/media/compiler.py`, `src/videdit/media/renderer.py` — Grafo `xfade`/`acrossfade` con `settb=AVTB`, mezcla `amix` de `audio_track`, filtro `ass` con limpieza automática de temporales.
+- `src/videdit/cli.py` — Nuevos subcomandos `transition`, `audio`, `text`, `subtitle`, `fonts`, `preview` y avisos al editar clips.
+- `tests/test_compiler.py` — Actualizada aserción de etiqueta intermedia `[vbase][abase]`.
+
+### Verificación
+- `uv run pytest -v` → **25 passed in 9.28s, 0 warnings**.
+- Verificación visual completada sobre fotogramas PNG reales generados con `render_preview_frame` en 16:9 (`youtube_classic`) y 9:16 (`reels_bold` + zonas seguras).
+- Pendiente aprobación del usuario para comitear en rama, mergear a `main` y etiquetar `v0.2.261226`.
+- Actualizado `AGENTS.md` para ejecutar `git push` a `origin` tras cada commit aprobado; commit y push realizados en la rama `spec/002-fase2-transiciones-textos-subtitulos` (sin merge a `main` aún).
