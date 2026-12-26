@@ -347,3 +347,54 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - Prueba real de `transcribe_audio_file` con `faster-whisper` (`tiny`, `es`) sobre WAV sintético → `ASR_REAL_OK`.
 - `.venv\Scripts\pytest.exe tests/test_phase5_features.py -v` → **4 passed in 2.23s**.
 - Pendiente aprobación del usuario para comitear y pushear a `origin/main`.
+
+---
+
+## 2026-12-26 — SDD para todo desarrollo + Spec 006 (`spec/006-fix-ui-audio-track-playback`)
+
+### Archivos creados / modificados
+- Modificado `AGENTS.md` y `MEMORY.md` — Clarificado que **todo desarrollo** (funcionalidades, mejoras y correcciones de errores, no solo las fases iniciales de `DESIGN.md`) sigue el flujo SDD (`spec.md` → `PLAN.md` → Implementación → Validación) en su propia rama y con versionado `0.<n>.<DDMMAA>`.
+- Creado `specs/006_fix_ui_audio_track_playback/spec.md` — Especificación completa (RF-1 a RF-8) para corregir la reproducción y sincronización de `audio_track` en el reproductor de vista previa de la UI (`v0.6.<DDMMAA>`).
+
+### Cambios de código
+- Ninguno aún (etapa de especificación SDD en rama `spec/006-fix-ui-audio-track-playback`; commit pendiente de aprobación).
+
+### Verificación
+- Rama `spec/006-fix-ui-audio-track-playback` creada desde `main` (`f3988d9`).
+
+---
+
+## 2026-12-26 — Spec 006: Creación de `PLAN.md`
+
+### Archivos creados / modificados
+- Creado `specs/006_fix_ui_audio_track_playback/PLAN.md` — Plan técnico detallado de `ui/src/audio_sync.ts`, `ui/src/audio_sync.test.ts`, integración en `ui/src/main.ts`, recompilación single-file y pruebas Python/Node (`v0.6.261226`).
+- Actualizado `MEMORY.md` — Estado de Spec 006 lista para implementar.
+
+### Cambios de código
+- Ninguno aún (etapa de planificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- N/A
+
+---
+
+## 2026-12-26 — Spec 006: Implementación y validación completa (`v0.6.261226`)
+
+### Archivos creados
+- `ui/src/audio_sync.ts` — Lógica pura `computeAudioClipState` (`start_at`, `source_in`, `fade_in`/`fade_out`, clamp `[0.0, 1.0]`, `muted`) y gestor persistente `AudioTrackPool` fuera de `root.innerHTML`.
+- `ui/src/audio_sync.test.ts` — Pruebas unitarias nativas de Node (`node --test`).
+- `specs/006_fix_ui_audio_track_playback/VALIDATION.md` — Registro de validación de Spec 006.
+
+### Archivos modificados
+- `pyproject.toml`, `src/videdit/__init__.py`, `ui/package.json`, `ui/src/bridge.ts` — Versión `0.6.261226` y script `npm test`.
+- `ui/tsconfig.json` — Habilitado `allowImportingTsExtensions` y excluido `src/**/*.test.ts` del build.
+- `ui/src/main.ts` — Integrado `AudioTrackPool` en `syncStageMedia()`, `togglePlay()`, fin de reproducción y estado vacío; añadido control `Silenciado` (`muted`) en el inspector de Audio.
+- `src/videdit/ui_dist/index.html` — Recompilado (`494.46 kB`).
+- `tests/test_server_and_ui.py` — Añadida cobertura REST de `audio_track` (`POST /api/audio`, `PATCH /api/audio/{id}` con `muted`, `undo`/`redo`).
+
+### Verificación
+- `cd ui && npm test` → **3 passed, 0 failed**.
+- `cd ui && npm run build` → compilado `src/videdit/ui_dist/index.html` (`494.46 kB`, 0 errores TS).
+- `.venv\Scripts\pytest.exe -v` → **36 passed in 13.85s, 0 warnings**.
+- `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
+- Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.

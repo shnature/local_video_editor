@@ -36,18 +36,18 @@ Editor de video sencillo, ligero y 100% local para uso personal, diseñado para 
 - **Zonas seguras en Reels (9:16):** evita colocar textos o subtítulos en los márgenes donde Instagram superpone botones y descripción (zona inferior y borde derecho).
 
 ## Flujo de desarrollo (Spec-Driven Development)
-Cada fase descrita en `DESIGN.md` se desarrolla siguiendo un ciclo SDD sencillo y ordenado, guardando toda la documentación en `specs/<Nombre_spec>/`:
+**Todo desarrollo del proyecto** (nuevas funcionalidades, mejoras y correcciones de errores, no solo las fases iniciales de `DESIGN.md`) se realiza siguiendo un ciclo SDD sencillo y ordenado, guardando toda la documentación en `specs/<Nombre_spec>/`:
 1. **Especificación (`spec.md`):** redactar `specs/<Nombre_spec>/spec.md` usando la plantilla `SpecDrivenDev_/spec_plantilla.md` (contexto, historias de usuario, requisitos en formato EARS, casos límite, fuera de alcance, criterios de finalización y dudas abiertas). No avanzar si hay dudas bloqueantes sin resolver.
 2. **Planificación (`PLAN.md`):** redactar `specs/<Nombre_spec>/PLAN.md` detallando los archivos, componentes, pasos técnicos y pruebas necesarias para cumplir con `spec.md`.
 3. **Implementación:** implementar el código siguiendo `PLAN.md` de forma enfocada y sin introducir alcance extra.
 4. **Validación:** comprobar todos los criterios de finalización de `spec.md` (pruebas unitarias, verificación multimedia/visual) y dejar registro de los resultados en la carpeta de la spec y en `DEV_LOG.md`.
 
 ## Git, ramas y versionado
-- **Una rama por spec:** el desarrollo de cada nueva spec se realiza en su propia rama (p. ej. `spec/002-fase2-...`). Solo cuando la spec esté completamente validada se hace merge a `main`.
+- **Una rama por spec:** el desarrollo de cada nueva spec (feature, mejora o fix) se realiza en su propia rama (p. ej. `spec/006-fix-...`). Solo cuando la spec esté completamente validada se hace merge a `main`.
 - **Commits y push con aprobación previa:** cada cambio se comitea en la rama correspondiente **únicamente tras la aprobación explícita del usuario**, y tras cada commit aprobado se ejecuta `git push` a `origin` para mantener la rama sincronizada en GitHub.
 - **Versionado (`0.<n>.<DDMMAA>`):**
   - La Fase 1 (Spec 001) corresponde a la versión `0.1.261226`.
-  - Cada nueva spec desarrollada incrementa `<n>` con el formato `0.<n>.<DDMMAA>` (día, mes y año en 2 dígitos) hasta completar todas las fases de `DESIGN.md`, actualizando `pyproject.toml` y `src/videdit/__init__.py`.
+  - Cada nueva spec desarrollada incrementa `<n>` con el formato `0.<n>.<DDMMAA>` (día, mes y año en 2 dígitos), actualizando `pyproject.toml` y `src/videdit/__init__.py`.
 
 ## Forma de trabajar
 - Haz solo lo que se pide: no añadas funcionalidades fuera de alcance por tu cuenta.
@@ -72,7 +72,7 @@ Cada fase descrita en `DESIGN.md` se desarrolla siguiendo un ciclo SDD sencillo 
 ## Límites
 - ✅ **Siempre:**
   - Leer `MEMORY.md` al iniciar una sesión.
-  - Seguir el flujo SDD (`spec.md` → `PLAN.md` → Implementación → Validación) en `specs/<Nombre_spec>/` para cada fase de `DESIGN.md`.
+  - Seguir el flujo SDD (`spec.md` → `PLAN.md` → Implementación → Validación) en `specs/<Nombre_spec>/` para todo desarrollo (funcionalidades, mejoras y correcciones de errores).
   - Desarrollar cada nueva spec en su propia rama y mergear a `main` solo tras validar.
   - Pedir aprobación previa al usuario antes de hacer `git commit` (y hacer `git push` de la rama tras cada commit aprobado; pedir también aprobación antes de mergear a `main`).
   - Mantener el versionado `0.<n>.<DDMMAA>` por cada spec.
