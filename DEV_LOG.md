@@ -101,4 +101,16 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - Inicialización de Git (`main`), primer commit y publicación del repositorio `local_video_editor` en GitHub vía `gh`.
 
 ### Verificación
-- Pendiente confirmación de push y URL del repositorio.
+- Repositorio publicado en https://github.com/shnature/local_video_editor (`main`, commit `fb26a17`).
+
+---
+
+## 2026-12-26 — Reglas de ramas, commits con aprobación y versionado `0.n.DDMMAA`
+
+### Archivos modificados
+- `AGENTS.md` — Añadida sección `Git, ramas y versionado` (rama por spec, merge a `main` tras validación, commits solo con aprobación previa, formato `0.<n>.<DDMMAA>`) y reglas correspondientes en `Límites`.
+- `pyproject.toml`, `src/videdit/__init__.py` — Actualizada versión de Fase 1 a `0.1.261226`.
+- `MEMORY.md` — Registrada regla de Git y versionado.
+
+### Verificación
+- Pendiente aprobación del usuario para hacer commit y tag `v0.1.261226` en `main`.
