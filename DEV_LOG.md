@@ -324,3 +324,13 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `.venv\Scripts\pytest.exe -v` → **36 passed in 13.88s, 0 warnings**.
 - `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
 - Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.
+
+---
+
+## 2026-12-26 — Documentación exhaustiva de uso en `README.md`
+
+### Archivos modificados
+- `README.md` — Reescrito con guía completa de uso bilingüe (ES/EN) cubriendo los 3 modos de operación (Google Antigravity MCP + Side Pane en simultáneo, UI web local `videdit ui` y referencia completa de CLI `videdit`), eliminando referencias a fases de desarrollo.
+
+### Verificación
+- Pendiente aprobación del usuario para comitear y subir a `origin/main`.
