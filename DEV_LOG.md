@@ -114,3 +114,32 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 
 ### Verificación
 - Pendiente aprobación del usuario para hacer commit y tag `v0.1.261226` en `main`.
+
+---
+
+## 2026-12-26 — Fase 2: Rama `spec/002-fase2-transiciones-textos-subtitulos` y `spec.md`
+
+### Archivos creados / modificados
+- Creado `specs/002_fase2_transiciones_textos_subtitulos/spec.md` — Especificación de la Fase 2 (RF-1 a RF-20): transiciones `xfade`/`acrossfade`, fades, pista `audio_track`, textos con zonas seguras, subtítulos `.srt`/`.ass`, `render_preview_frame` y CLI ampliada.
+- Actualizado `MEMORY.md` — Estado de rama y Fase 2 en curso.
+
+### Cambios de código
+- Ninguno aún (etapa de especificación SDD en nueva rama; commit pendiente de aprobación).
+
+### Verificación
+- Rama `spec/002-fase2-transiciones-textos-subtitulos` creada desde `main` (`887fee4`).
+
+---
+
+## 2026-12-26 — Fase 2: Cierre de `spec.md` y creación de `PLAN.md`
+
+### Archivos creados / modificados
+- Modificado `specs/002_fase2_transiciones_textos_subtitulos/spec.md` — Cerradas las 2 dudas abiertas (`Segoe UI` + catálogo/carpeta `fonts/` en RF-9; limpieza automática de transiciones inválidas con aviso en RF-4).
+- Creado `specs/002_fase2_transiciones_textos_subtitulos/PLAN.md` — Plan técnico detallado de modelos, `.srt`, `fonts.py`, `ass_generator.py`, `xfade`/`acrossfade`/`amix`, `render_preview_frame`, CLI y pruebas (versión `0.2.261226`).
+- Actualizado `MEMORY.md` — Estado y decisiones de Fase 2.
+
+### Cambios de código
+- Ninguno aún (etapa de planificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- N/A

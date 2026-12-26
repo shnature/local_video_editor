@@ -2,9 +2,8 @@
 Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aporte.
 
 ## Estado actual
-- **Fase 1 completada y validada** (`specs/001_fase1_nucleo_y_render_basico/`): modelo `project.json` (Pydantic v2), `ffprobe`, editor de clips, compilador/renderer FFmpeg (`cover`/`fit`/`blur_bg`, 16:9 y 9:16) y CLI `videdit`.
-- Repositorio GitHub `local_video_editor` inicializado con `README.md` bilingüe (ES/EN) y licencia `The Unlicense`.
-- Suite de pruebas: `uv run pytest -v` → **13 passed, 0 warnings** (incluyendo renders reales 16:9 y 9:16).
+- **Fase 1 (`v0.1.261226`) completada, validada y en `main`** (commit `887fee4`, tag `v0.1.261226`, repo `shnature/local_video_editor`, 13 tests en verde).
+- **Fase 2 en curso** en rama `spec/002-fase2-transiciones-textos-subtitulos`: `spec.md` cerrado (dudas resueltas) y `PLAN.md` redactado; listo para implementar (`v0.2.261226`).
 - Entorno: `uv 0.13.12` (`.venv` Python 3.12.12), `Gyan.FFmpeg 9.1` (`ffmpeg`/`ffprobe`).
 
 ## Decisiones (y por qué)
@@ -16,9 +15,10 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 - **Spec-Driven Development ligero:** cada fase de `DESIGN.md` sigue `spec.md` (plantilla `SpecDrivenDev_/spec_plantilla.md`) → `PLAN.md` → Implementación → Validación, guardado en `specs/<Nombre_spec>/`.
 - **Entorno y rutas (Fase 1):** gestión con `uv`; `ffmpeg`/`ffprobe` instalados en sistema (con fallback env/WinGet); rutas de media relativas dentro del proyecto y absolutas fuera.
 - **Git y versionado:** una rama por spec, merge a `main` solo tras validar, commits siempre con aprobación previa; versión `0.<n>.<DDMMAA>` (Fase 1 = `0.1.261226`).
+- **Fuentes y transiciones (Fase 2):** `Segoe UI` por defecto + soporte para catálogo de fuentes Windows y carpeta `fonts/` (`fontsdir`); transiciones que queden inválidas al editar clips se limpian automáticamente con aviso.
 
 ## Aprendizajes y errores a evitar
 - En Windows, tras instalar `Gyan.FFmpeg` con `winget`, las sesiones abiertas pueden no tener aún recargado el `PATH`; `binaries.py` incluye fallback automático a `%LOCALAPPDATA%\Microsoft\WinGet\Links` y `Packages`.
 
 ## Próximos pasos
-- Iniciar **Fase 2** (`specs/002_fase2_transiciones_textos_subtitulos/spec.md`): transiciones `xfade`/`acrossfade`, pista `audio_track`, generador `.ass`, `.srt`, zonas seguras Reels y extracción de frames de verificación.
+- Confirmar `PLAN.md` de Fase 2 e implementar/validar `v0.2.261226` en `spec/002-fase2-transiciones-textos-subtitulos`.
