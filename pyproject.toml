@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "videdit"
+version = "0.1.0"
+description = "Editor de video sencillo, ligero y local para uso personal y Google Antigravity"
+readme = "DESIGN.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0,<3.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+videdit = "videdit.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/videdit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

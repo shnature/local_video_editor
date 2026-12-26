@@ -1,0 +1,104 @@
+# DEV_LOG.md — Registro Detallado de Cambios
+
+Registro cronológico y detallado de todos los cambios realizados a nivel de código en el proyecto **Editor de Video Local (Antigravity)**.
+
+## Formato de cada entrada
+- **Fecha y Fase/Tarea**
+- **Archivos creados / modificados / eliminados**
+- **Resumen técnico de cambios** (clases, funciones, esquemas, comandos, dependencias)
+- **Pruebas y verificación** (comandos ejecutados y resultado)
+
+---
+
+## 2026-12-26 — Inicialización de documentación
+
+### Archivos creados
+- `DESIGN.md` — Documento de diseño de arquitectura, componentes, stack y hoja de ruta (Fases 1–5).
+- `MEMORY.md` — Memoria resumida del proyecto entre sesiones.
+- `DEV_LOG.md` — Inicialización del registro técnico de cambios.
+- `AGENTS.md` — Reglas del proyecto, stack, puntos críticos (Windows/FFmpeg/xfade/safe zones), límites y protocolo de actualización de `MEMORY.md` y `DEV_LOG.md`.
+
+### Cambios de código
+- Ninguno por el momento (repositorio en fase de diseño, previo a la Fase 1).
+
+### Verificación
+- N/A
+
+---
+
+## 2026-12-26 — Incorporación de flujo Spec-Driven Development
+
+### Archivos modificados
+- `AGENTS.md` — Añadida sección de flujo SDD (`spec.md` → `PLAN.md` → Implementación → Validación) usando `SpecDrivenDev_/spec_plantilla.md`, carpeta `specs/<Nombre_spec>/` en estructura y regla correspondiente en `Límites`.
+- `MEMORY.md` — Registrada la decisión de usar SDD ligero por fases.
+
+### Cambios de código
+- Ninguno (actualización de reglas y flujo de trabajo).
+
+### Verificación
+- N/A
+
+---
+
+## 2026-12-26 — Fase 1: Especificación inicial (`spec.md`)
+
+### Archivos creados / modificados
+- Creado `specs/001_fase1_nucleo_y_render_basico/spec.md` — Especificación completa de la Fase 1 (Núcleo y Render Básico) siguiendo `SpecDrivenDev_/spec_plantilla.md`, con RF-1 a RF-19 en formato EARS, casos límite, fuera de alcance, criterios de finalización y 3 dudas abiertas bloqueantes.
+- Actualizado `MEMORY.md` — Registrado estado de la Spec 001 y detección de entorno (Python 3.14.3; `ffmpeg`/`ffprobe` no encontrados en `PATH`).
+
+### Cambios de código
+- Ninguno (etapa de especificación SDD).
+
+### Verificación
+- Comprobación de entorno local: `python --version` → `Python 3.14.3`; `ffmpeg` y `ffprobe` no encontrados en `PATH`.
+
+---
+
+## 2026-12-26 — Fase 1: Cierre de `spec.md`, creación de `PLAN.md` e instalación de FFmpeg
+
+### Archivos creados / modificados
+- Modificado `specs/001_fase1_nucleo_y_render_basico/spec.md` — Cerradas las 3 dudas abiertas (`Gyan.FFmpeg` en sistema, rutas relativas dentro del proyecto / absolutas fuera en RF-6, entorno `uv`).
+- Creado `specs/001_fase1_nucleo_y_render_basico/PLAN.md` — Plan técnico detallado de módulos, esquemas Pydantic, grafo `filter_complex` de FFmpeg, subcomandos CLI y suite de pruebas unitarias/integración.
+- Actualizado `MEMORY.md` — Estado de Fase 1 y decisiones de entorno/rutas.
+
+### Cambios de código
+- Ninguno aún (etapa de planificación SDD + instalación de FFmpeg vía `winget`).
+
+### Verificación
+- `uv --version` → `uv 0.13.12`; `winget --version` → `v1.29.380`.
+- Instalado `Gyan.FFmpeg` 9.1 vía `winget` (alias `ffmpeg`, `ffprobe`, `ffplay` registrados).
+
+---
+
+## 2026-12-26 — Fase 1: Implementación y validación completa (Spec 001)
+
+### Archivos creados
+- `pyproject.toml`, `.gitignore` — Configuración de proyecto Python con `uv`, `pydantic>=2.0`, `pytest>=8.0` y entry point `videdit`.
+- `src/videdit/__init__.py`, `src/videdit/exceptions.py` — Jerarquía de excepciones de dominio en español (`VidEditError`, `ProjectError`, `MediaError`, `TimelineError`, `RenderError`, `BinaryNotFoundError`).
+- `src/videdit/models/presets.py`, `src/videdit/models/project.py` — Presets (`youtube_1080p`, `instagram_reels`), `FitMode`, `RenderQuality`, `MediaType` y modelos Pydantic v2 (`Project`, `ProjectSettings`, `MediaAsset`, `VideoClip`, `SubtitlesConfig`).
+- `src/videdit/core/storage.py` — Carga, guardado atómico (`os.replace`) y rutas relativas dentro del proyecto / absolutas fuera.
+- `src/videdit/core/timeline.py`, `src/videdit/core/editor.py` — Cálculo de timeline y operaciones `create_project`, `set_project_preset`, `import_media`, `add_clip`, `trim_clip`, `split_clip`, `move_clip`, `remove_clip`, `update_clip`, `get_project_summary`.
+- `src/videdit/media/binaries.py`, `src/videdit/media/probe.py` — Resolución de `ffmpeg`/`ffprobe` (env, PATH, fallback WinGet) e inspección JSON de metadatos y rotación.
+- `src/videdit/media/compiler.py`, `src/videdit/media/renderer.py` — Compilador de grafo `filter_complex` (`cover`, `fit`, `blur_bg`, normalización `setsar=1`/`fps`/`yuv420p`, audio 48kHz estéreo + silencio sintético `anullsrc` para clips mudos/imágenes) y ejecución segura sin `shell=True`.
+- `src/videdit/cli.py` — CLI `videdit` en español (`init`, `preset`, `inspect`, `media`, `clip`, `summary`, `render`).
+- `tests/test_models.py`, `tests/test_editor.py`, `tests/test_compiler.py`, `tests/test_integration_render.py`, `tests/test_cli.py` — Suite completa de pruebas unitarias e integración multimedia real.
+- `specs/001_fase1_nucleo_y_render_basico/VALIDATION.md` — Registro de validación de Spec 001.
+
+### Verificación
+- `uv sync` completado sin errores.
+- `uv run pytest -v` → **13 passed, 0 warnings** (renders reales verificados con `ffprobe` en 16:9 y 9:16).
+- `uv run videdit --help` verificado.
+
+---
+
+## 2026-12-26 — Inicialización de repositorio GitHub (`local_video_editor`)
+
+### Archivos creados
+- `README.md` — Documentación bilingüe (español e inglés) del proyecto, instalación, uso CLI y hoja de ruta.
+- `LICENSE` — Licencia **The Unlicense** (dominio público, la más permisiva).
+
+### Cambios de código
+- Inicialización de Git (`main`), primer commit y publicación del repositorio `local_video_editor` en GitHub vía `gh`.
+
+### Verificación
+- Pendiente confirmación de push y URL del repositorio.
