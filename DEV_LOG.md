@@ -169,3 +169,32 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - Verificación visual completada sobre fotogramas PNG reales generados con `render_preview_frame` en 16:9 (`youtube_classic`) y 9:16 (`reels_bold` + zonas seguras).
 - Pendiente aprobación del usuario para comitear en rama, mergear a `main` y etiquetar `v0.2.261226`.
 - Actualizado `AGENTS.md` para ejecutar `git push` a `origin` tras cada commit aprobado; commit y push realizados en la rama `spec/002-fase2-transiciones-textos-subtitulos` (sin merge a `main` aún).
+
+---
+
+## 2026-12-26 — Fase 3: Rama `spec/003-fase3-integracion-antigravity-mcp` y `spec.md`
+
+### Archivos creados / modificados
+- Creado `specs/003_fase3_integracion_antigravity_mcp/spec.md` — Especificación de la Fase 3 (RF-1 a RF-14): historial `undo`/`redo`, servidor MCP (`FastMCP`, transporte `stdio`, 31 herramientas + render en segundo plano), bundle `antigravity-plugin/` (`plugin.json`, `mcp_config.json`, `SKILL.md`, `logo.svg`) y comando `videdit install-plugin`.
+- Actualizado `MEMORY.md` — Estado tras merge de Fase 2 (`v0.2.261226`) e inicio de Fase 3.
+
+### Cambios de código
+- Ninguno aún (etapa de especificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- Rama `spec/003-fase3-integracion-antigravity-mcp` creada desde `main` (`725b963`).
+
+---
+
+## 2026-12-26 — Fase 3: Cierre de `spec.md` y creación de `PLAN.md`
+
+### Archivos creados / modificados
+- Modificado `specs/003_fase3_integracion_antigravity_mcp/spec.md` — Cerradas las 2 dudas abiertas (`mcp>=1.2` aprobado e instalación local en `~/.gemini/config/plugins/local-video-editor/`).
+- Creado `specs/003_fase3_integracion_antigravity_mcp/PLAN.md` — Plan técnico detallado de `history.py`, `mcp_server/` (`FastMCP`, `RenderJobManager`, `plugin_installer.py`), bundle `antigravity-plugin/`, CLI (`mcp`, `install-plugin`) y pruebas (`v0.3.261226`).
+- Actualizado `MEMORY.md` — Estado de Fase 3 lista para implementar.
+
+### Cambios de código
+- Ninguno aún (etapa de planificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- N/A
