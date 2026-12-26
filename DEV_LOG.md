@@ -221,3 +221,54 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `uv run pytest -v` → **30 passed in 11.70s, 0 warnings**.
 - `uv run videdit install-plugin` → instalado en `C:\Users\victo\.gemini\config\plugins\local-video-editor`.
 - Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.
+
+---
+
+## 2026-12-26 — Fase 4: Rama `spec/004-fase4-interfaz-visual-ligera` y `spec.md`
+
+### Archivos creados / modificados
+- Creado `specs/004_fase4_interfaz_visual_ligera/spec.md` — Especificación de la Fase 4 (RF-1 a RF-13): servidor FastAPI/Uvicorn local con streaming `Range` y WebSocket, interfaz ligera single-file (reproductor con overlays y zonas seguras + timeline 4 carriles + inspector), recurso MCP App `ui://videdit/editor.html` + `open_editor_ui` y CLI `videdit ui`.
+- Actualizado `MEMORY.md` — Estado tras merge de Fase 3 (`v0.3.261226`) e inicio de Fase 4 (Node `v26.15.0` y npm `11.21.3` verificados).
+
+### Cambios de código
+- Ninguno aún (etapa de especificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- Rama `spec/004-fase4-interfaz-visual-ligera` creada desde `main` (`bb39fce`).
+- Comprobado `node --version` (`v26.15.0`) y `npm --version` (`11.21.3`).
+
+---
+
+## 2026-12-26 — Fase 4: Cierre de `spec.md` y creación de `PLAN.md`
+
+### Archivos creados / modificados
+- Modificado `specs/004_fase4_interfaz_visual_ligera/spec.md` — Cerradas las 2 dudas abiertas (`fastapi`/`websockets` + `vite`/`@modelcontextprotocol/ext-apps` aprobadas; tema oscuro minimalista con adaptación al host).
+- Creado `specs/004_fase4_interfaz_visual_ligera/PLAN.md` — Plan técnico detallado de `server/` (FastAPI, streaming `Range`, miniaturas, WebSocket), frontend `ui/` single-file, integración MCP App (`ui://videdit/editor.html`, `open_editor_ui`), CLI `videdit ui` y pruebas (`v0.4.261226`).
+- Actualizado `MEMORY.md` — Estado de Fase 4 lista para implementar.
+
+### Cambios de código
+- Ninguno aún (etapa de planificación SDD; commit pendiente de aprobación).
+
+### Verificación
+- N/A
+
+---
+
+## 2026-12-26 — Fase 4: Implementación y validación completa (Spec 004, `v0.4.261226`)
+
+### Archivos creados
+- `src/videdit/server/__init__.py`, `thumbnails.py`, `streaming.py`, `app.py`, `runner.py` — Servidor FastAPI local (`127.0.0.1`), streaming HTTP `Range` (`200`/`206`/`416`), miniaturas JPEG cacheadas, API REST completa, WebSocket `/ws` con watcher de `project.json`, `LocalMediaServer` y `run_ui_server`.
+- `ui/` (`package.json`, `tsconfig.json`, `vite.config.ts`, `index.html`, `src/types.ts`, `src/bridge.ts`, `src/styles.css`, `src/main.ts`) — Frontend ligero TypeScript + Vite (`vite-plugin-singlefile` + `@modelcontextprotocol/ext-apps`) compilado en `src/videdit/ui_dist/index.html` (`492.30 kB`).
+- `tests/test_server_and_ui.py` — Pruebas de FastAPI, streaming `Range`, miniaturas, WebSocket y MCP App (`ui://videdit/editor.html`, `open_editor_ui`, `get_editor_state`).
+- `specs/004_fase4_interfaz_visual_ligera/VALIDATION.md` — Registro de validación de Spec 004.
+
+### Archivos modificados
+- `pyproject.toml`, `src/videdit/__init__.py`, `.gitignore` — Versión `0.4.261226`, dependencias `fastapi>=0.115`, `websockets>=14.0`, `httpx>=0.27` (dev) e ignorado de `ui/node_modules/` y `ui/dist/`.
+- `src/videdit/mcp_server/server.py` — Añadido recurso `ui://videdit/editor.html`, herramienta `open_editor_ui` (`aux_pane` + `global`) y `get_editor_state` (`visibility: ["app"]`).
+- `src/videdit/cli.py`, `antigravity-plugin/skills/video-editor/SKILL.md` — Añadido subcomando `videdit ui` y documentación de `open_editor_ui`.
+
+### Verificación
+- `cd ui && npm run build` → compilado `src/videdit/ui_dist/index.html` (`492.30 kB`, 0 errores TS).
+- `.venv\Scripts\pytest.exe -v` → **32 passed in 12.57s, 0 warnings**.
+- `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
+- Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.

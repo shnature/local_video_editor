@@ -1,0 +1,811 @@
+import "./styles.css";
+import { EditorBridge } from "./bridge";
+import type {
+  ClipSummary,
+  EditorStatePayload,
+  RenderJob,
+  Selection,
+  TextOverlay,
+} from "./types";
+
+const root = document.getElementById("app")!;
+
+let state: EditorStatePayload | null = null;
+let selection: Selection = { kind: "none" };
+let playhead = 0;
+let isPlaying = false;
+let showSafeZones = true;
+let pxPerSecond = 90;
+let rafId: number | null = null;
+let lastFrameTs = 0;
+let renderModalOpen = false;
+let activeJob: RenderJob | null = null;
+let toastTimer: number | null = null;
+let toastMsg: { text: string; isError: boolean } | null = null;
+
+function showToast(text: string, isError = false): void {
+  toastMsg = { text, isError };
+  render();
+  if (toastTimer) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastMsg = null;
+    render();
+  }, 4000);
+}
+
+const bridge = new EditorBridge(
+  (nextState) => {
+    state = nextState;
+    const total = state.summary?.total_duration ?? 0;
+    if (playhead > total) playhead = total;
+    render();
+  },
+  (msg, isError) => showToast(msg, Boolean(isError))
+);
+
+function fmtTime(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = (sec % 60).toFixed(2).padStart(5, "0");
+  return `${String(m).padStart(2, "0")}:${s}`;
+}
+
+function getActiveClip(time: number): ClipSummary | null {
+  const clips = state?.summary?.clips ?? [];
+  for (let i = clips.length - 1; i >= 0; i--) {
+    const c = clips[i];
+    if (time >= c.timeline_start && time <= c.timeline_end + 0.001) {
+      return c;
+    }
+  }
+  return clips[0] ?? null;
+}
+
+function syncStageMedia(): void {
+  const videoEl = document.getElementById("stage-video") as HTMLVideoElement | null;
+  const imgEl = document.getElementById("stage-image") as HTMLImageElement | null;
+  const blurVid = document.getElementById("stage-blur-video") as HTMLVideoElement | null;
+  const blurImg = document.getElementById("stage-blur-image") as HTMLImageElement | null;
+  if (!state?.project || !state.summary) return;
+
+  const active = getActiveClip(playhead);
+  if (!active) return;
+
+  const asset = state.project.media[active.media_id];
+  if (!asset) return;
+
+  const url = bridge.mediaUrl(active.media_id);
+  const localTime = Math.max(0, active.source_in + (playhead - active.timeline_start));
+  const objectFit = active.fit_mode === "cover" ? "cover" : "contain";
+
+  if (asset.type === "video" && videoEl) {
+    if (videoEl.dataset.mediaId !== active.media_id) {
+      videoEl.src = url;
+      videoEl.dataset.mediaId = active.media_id;
+    }
+    videoEl.style.display = "block";
+    videoEl.style.objectFit = objectFit;
+    videoEl.muted = active.muted;
+    videoEl.volume = Math.min(1, Math.max(0, active.volume));
+    if (Math.abs(videoEl.currentTime - localTime) > 0.25 || !isPlaying) {
+      try {
+        videoEl.currentTime = localTime;
+      } catch {
+        // ignore before metadata loaded
+      }
+    }
+    if (isPlaying && videoEl.paused) {
+      void videoEl.play().catch(() => {});
+    } else if (!isPlaying && !videoEl.paused) {
+      videoEl.pause();
+    }
+    if (imgEl) imgEl.style.display = "none";
+
+    if (blurVid) {
+      if (active.fit_mode === "blur_bg") {
+        if (blurVid.dataset.mediaId !== active.media_id) {
+          blurVid.src = url;
+          blurVid.dataset.mediaId = active.media_id;
+        }
+        blurVid.style.display = "block";
+        blurVid.muted = true;
+        if (Math.abs(blurVid.currentTime - localTime) > 0.35 || !isPlaying) {
+          try {
+            blurVid.currentTime = localTime;
+          } catch {
+            // ignore
+          }
+        }
+        if (isPlaying && blurVid.paused) void blurVid.play().catch(() => {});
+        else if (!isPlaying && !blurVid.paused) blurVid.pause();
+      } else {
+        blurVid.style.display = "none";
+        if (!blurVid.paused) blurVid.pause();
+      }
+    }
+    if (blurImg) blurImg.style.display = "none";
+  } else if (asset.type === "image" && imgEl) {
+    imgEl.src = url;
+    imgEl.style.display = "block";
+    imgEl.style.objectFit = objectFit;
+    if (videoEl) {
+      videoEl.style.display = "none";
+      if (!videoEl.paused) videoEl.pause();
+    }
+    if (blurImg) {
+      if (active.fit_mode === "blur_bg") {
+        blurImg.src = url;
+        blurImg.style.display = "block";
+      } else {
+        blurImg.style.display = "none";
+      }
+    }
+    if (blurVid) blurVid.style.display = "none";
+  }
+}
+
+function tickPlayback(ts: number): void {
+  if (!isPlaying || !state?.summary) return;
+  if (lastFrameTs === 0) lastFrameTs = ts;
+  const dt = (ts - lastFrameTs) / 1000;
+  lastFrameTs = ts;
+  playhead += dt;
+  const total = state.summary.total_duration;
+  if (playhead >= total) {
+    playhead = total;
+    isPlaying = false;
+    lastFrameTs = 0;
+    render();
+    return;
+  }
+  updatePlayheadVisuals();
+  rafId = requestAnimationFrame(tickPlayback);
+}
+
+function togglePlay(): void {
+  if (!state?.summary || state.summary.total_duration <= 0) return;
+  if (isPlaying) {
+    isPlaying = false;
+    lastFrameTs = 0;
+    if (rafId) cancelAnimationFrame(rafId);
+    render();
+  } else {
+    if (playhead >= state.summary.total_duration) playhead = 0;
+    isPlaying = true;
+    lastFrameTs = 0;
+    render();
+    rafId = requestAnimationFrame(tickPlayback);
+  }
+}
+
+function updatePlayheadVisuals(): void {
+  const ph = document.getElementById("playhead-line");
+  if (ph) ph.style.left = `${84 + playhead * pxPerSecond}px`;
+  const readout = document.getElementById("time-readout");
+  if (readout && state?.summary) {
+    readout.textContent = `${fmtTime(playhead)} / ${fmtTime(state.summary.total_duration)}`;
+  }
+  syncStageMedia();
+  renderOverlaysOnly();
+}
+
+function textPositionStyle(ov: TextOverlay, isVertical: boolean): string {
+  const leftMargin = isVertical ? "7.5%" : "5.2%";
+  const rightMargin = isVertical ? "14.8%" : "5.2%";
+  if (ov.position === "custom" && ov.x !== null && ov.y !== null) {
+    return `left:${ov.x * 100}%;top:${ov.y * 100}%;transform:translate(-50%,-50%);`;
+  }
+  if (ov.position === "top_safe") {
+    return `left:${leftMargin};right:${rightMargin};top:${isVertical ? "14%" : "7%"};`;
+  }
+  if (ov.position === "center") {
+    return `left:${leftMargin};right:${rightMargin};top:50%;transform:translateY(-50%);`;
+  }
+  if (ov.position === "lower_third") {
+    return `left:${leftMargin};right:${rightMargin};bottom:${isVertical ? "28%" : "18%"};`;
+  }
+  return `left:${leftMargin};right:${rightMargin};bottom:${isVertical ? "23.5%" : "8%"};`;
+}
+
+function renderOverlaysOnly(): void {
+  const layer = document.getElementById("overlay-layer");
+  if (!layer || !state?.project) return;
+  const proj = state.project;
+  const isVertical = proj.settings.height > proj.settings.width;
+
+  const activeTexts = proj.text_track.filter((t) => playhead >= t.start && playhead <= t.end);
+  const activeSubs = proj.subtitles.burn_in
+    ? proj.subtitles.items.filter((s) => playhead >= s.start && playhead <= s.end)
+    : [];
+
+  let html = "";
+  for (const ov of activeTexts) {
+    const pos = textPositionStyle(ov, isVertical);
+    const bg = ov.style.bg_color ? `background:${ov.style.bg_color};` : "";
+    const shadow = ov.style.bg_color ? "" : "text-shadow: 0 2px 6px rgba(0,0,0,0.9);";
+    const weight = ov.style.bold ? "700" : "400";
+    html += `<div class="text-overlay-item" style="${pos}${bg}${shadow}font-family:'${ov.style.font}',sans-serif;color:${ov.style.color};font-weight:${weight};font-size:${isVertical ? "15px" : "18px"};">${escapeHtml(ov.text)}</div>`;
+  }
+
+  for (const sub of activeSubs) {
+    const cls =
+      proj.subtitles.style_preset === "reels_bold" ? "subtitle-reels" : "subtitle-youtube";
+    const left = isVertical ? "7.5%" : "8%";
+    const right = isVertical ? "14.8%" : "8%";
+    const bottom = isVertical ? "24%" : "6%";
+    const font = proj.subtitles.font || "Segoe UI";
+    html += `<div class="subtitle-overlay" style="left:${left};right:${right};bottom:${bottom};font-family:'${font}',sans-serif;font-size:${isVertical ? "14px" : "15px"};"><span class="${cls}">${escapeHtml(sub.text)}</span></div>`;
+  }
+
+  layer.innerHTML = html;
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderInspector(): string {
+  if (!state?.project || !state.summary) return "";
+  const proj = state.project;
+  const fontOptions = (state.fonts?.system ?? ["Segoe UI"])
+    .concat(state.fonts?.custom ?? [])
+    .map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`)
+    .join("");
+
+  if (selection.kind === "clip") {
+    const selId = selection.id;
+    const clip = proj.video_track.find((c) => c.id === selId);
+    if (!clip) return `<div class="inspector"><p>Selecciona un elemento en la línea de tiempo.</p></div>`;
+    const idx = proj.video_track.findIndex((c) => c.id === clip.id);
+    const isLast = idx === proj.video_track.length - 1;
+    const transType = clip.transition_out?.type ?? "";
+    const transDur = clip.transition_out?.duration ?? 0.4;
+
+    return `
+      <aside class="inspector">
+        <h3>Clip ${clip.id} (${clip.media_id})</h3>
+        <div class="field-row">
+          <div class="field"><label>Inicio origen (s)</label><input id="inp-in" type="number" step="0.1" min="0" value="${clip.source_in}" /></div>
+          <div class="field"><label>Fin origen (s)</label><input id="inp-out" type="number" step="0.1" min="0.1" value="${clip.source_out}" /></div>
+        </div>
+        <div class="field">
+          <label>Modo de encuadre</label>
+          <select id="inp-fit">
+            <option value="cover" ${clip.fit_mode === "cover" ? "selected" : ""}>Cover (recorte centrado)</option>
+            <option value="fit" ${clip.fit_mode === "fit" ? "selected" : ""}>Fit (barras)</option>
+            <option value="blur_bg" ${clip.fit_mode === "blur_bg" ? "selected" : ""}>Blur BG (fondo desenfocado)</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Volumen (${Math.round(clip.volume * 100)}%)</label><input id="inp-vol" type="number" step="0.05" min="0" max="2" value="${clip.volume}" /></div>
+          <div class="field"><label>Silenciado</label><select id="inp-muted"><option value="false" ${!clip.muted ? "selected" : ""}>No</option><option value="true" ${clip.muted ? "selected" : ""}>Sí</option></select></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Fade in (s)</label><input id="inp-fi" type="number" step="0.1" min="0" value="${clip.fade_in}" /></div>
+          <div class="field"><label>Fade out (s)</label><input id="inp-fo" type="number" step="0.1" min="0" value="${clip.fade_out}" /></div>
+        </div>
+        <div class="inspector-actions">
+          <button id="btn-save-clip" class="primary">Aplicar</button>
+          <button id="btn-move-left" ${idx === 0 ? "disabled" : ""}>◀ Mover</button>
+          <button id="btn-move-right" ${isLast ? "disabled" : ""}>Mover ▶</button>
+          <button id="btn-del-clip" class="danger">Eliminar</button>
+        </div>
+        ${
+          !isLast
+            ? `
+          <hr style="border-color:var(--border-color);width:100%;margin:4px 0;" />
+          <h3>Transición saliente</h3>
+          <div class="field-row">
+            <div class="field">
+              <label>Tipo</label>
+              <select id="inp-tr-type">
+                <option value="">Ninguna</option>
+                <option value="crossfade" ${transType === "crossfade" ? "selected" : ""}>Crossfade</option>
+                <option value="fade_black" ${transType === "fade_black" ? "selected" : ""}>Fade a negro</option>
+                <option value="slide_left" ${transType === "slide_left" ? "selected" : ""}>Slide izq.</option>
+                <option value="slide_right" ${transType === "slide_right" ? "selected" : ""}>Slide der.</option>
+                <option value="wipe_left" ${transType === "wipe_left" ? "selected" : ""}>Wipe izq.</option>
+                <option value="wipe_right" ${transType === "wipe_right" ? "selected" : ""}>Wipe der.</option>
+              </select>
+            </div>
+            <div class="field"><label>Duración (s)</label><input id="inp-tr-dur" type="number" step="0.1" min="0.1" max="2" value="${transDur}" /></div>
+          </div>
+          <button id="btn-save-trans">Guardar transición</button>
+        `
+            : ""
+        }
+      </aside>
+    `;
+  }
+
+  if (selection.kind === "audio") {
+    const selId = selection.id;
+    const ac = proj.audio_track.find((a) => a.id === selId);
+    if (!ac) return `<aside class="inspector"><p>Selecciona un elemento.</p></aside>`;
+    return `
+      <aside class="inspector">
+        <h3>Audio ${ac.id} (${ac.media_id})</h3>
+        <div class="field-row">
+          <div class="field"><label>Inicio timeline (s)</label><input id="inp-a-start" type="number" step="0.1" min="0" value="${ac.start_at}" /></div>
+          <div class="field"><label>Volumen</label><input id="inp-a-vol" type="number" step="0.05" min="0" max="2" value="${ac.volume}" /></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Fade in (s)</label><input id="inp-a-fi" type="number" step="0.1" min="0" value="${ac.fade_in}" /></div>
+          <div class="field"><label>Fade out (s)</label><input id="inp-a-fo" type="number" step="0.1" min="0" value="${ac.fade_out}" /></div>
+        </div>
+        <div class="inspector-actions">
+          <button id="btn-save-audio" class="primary">Aplicar</button>
+          <button id="btn-del-audio" class="danger">Eliminar</button>
+        </div>
+      </aside>
+    `;
+  }
+
+  if (selection.kind === "text") {
+    const selId = selection.id;
+    const ov = proj.text_track.find((t) => t.id === selId);
+    if (!ov) return `<aside class="inspector"><p>Selecciona un elemento.</p></aside>`;
+    return `
+      <aside class="inspector">
+        <h3>Texto ${ov.id}</h3>
+        <div class="field"><label>Contenido</label><textarea id="inp-t-text" rows="2">${escapeHtml(ov.text)}</textarea></div>
+        <div class="field-row">
+          <div class="field"><label>Inicio (s)</label><input id="inp-t-start" type="number" step="0.1" min="0" value="${ov.start}" /></div>
+          <div class="field"><label>Fin (s)</label><input id="inp-t-end" type="number" step="0.1" min="0.1" value="${ov.end}" /></div>
+        </div>
+        <div class="field">
+          <label>Posición (zona segura)</label>
+          <select id="inp-t-pos">
+            <option value="top_safe" ${ov.position === "top_safe" ? "selected" : ""}>Superior segura</option>
+            <option value="center" ${ov.position === "center" ? "selected" : ""}>Centro</option>
+            <option value="lower_third" ${ov.position === "lower_third" ? "selected" : ""}>Tercio inferior</option>
+            <option value="bottom_safe" ${ov.position === "bottom_safe" ? "selected" : ""}>Inferior segura</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Fuente</label><select id="inp-t-font">${fontOptions}</select></div>
+          <div class="field"><label>Color</label><input id="inp-t-color" type="color" value="${ov.style.color.slice(0, 7)}" /></div>
+        </div>
+        <div class="inspector-actions">
+          <button id="btn-save-text" class="primary">Aplicar</button>
+          <button id="btn-del-text" class="danger">Eliminar</button>
+        </div>
+      </aside>
+    `;
+  }
+
+  if (selection.kind === "subtitle") {
+    const selId = selection.id;
+    const sub = proj.subtitles.items.find((s) => s.id === selId);
+    if (!sub) return `<aside class="inspector"><p>Selecciona un elemento.</p></aside>`;
+    return `
+      <aside class="inspector">
+        <h3>Subtítulo ${sub.id}</h3>
+        <div class="field"><label>Texto</label><textarea id="inp-s-text" rows="2">${escapeHtml(sub.text)}</textarea></div>
+        <div class="field-row">
+          <div class="field"><label>Inicio (s)</label><input id="inp-s-start" type="number" step="0.1" min="0" value="${sub.start}" /></div>
+          <div class="field"><label>Fin (s)</label><input id="inp-s-end" type="number" step="0.1" min="0.1" value="${sub.end}" /></div>
+        </div>
+        <div class="inspector-actions">
+          <button id="btn-save-sub" class="primary">Aplicar</button>
+          <button id="btn-del-sub" class="danger">Eliminar</button>
+        </div>
+      </aside>
+    `;
+  }
+
+  // Sin selección: propiedades globales de subtítulos y acciones rápidas
+  return `
+    <aside class="inspector">
+      <h3>Propiedades del proyecto</h3>
+      <div class="field">
+        <label>Estilo global de subtítulos</label>
+        <select id="inp-sub-preset">
+          <option value="youtube_classic" ${proj.subtitles.style_preset === "youtube_classic" ? "selected" : ""}>Clásico YouTube</option>
+          <option value="reels_bold" ${proj.subtitles.style_preset === "reels_bold" ? "selected" : ""}>Estilo Reels (negrita)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Quemar subtítulos en MP4</label>
+        <select id="inp-sub-burn">
+          <option value="true" ${proj.subtitles.burn_in ? "selected" : ""}>Sí (hardsub)</option>
+          <option value="false" ${!proj.subtitles.burn_in ? "selected" : ""}>No</option>
+        </select>
+      </div>
+      <button id="btn-save-sub-style">Actualizar estilo</button>
+      <hr style="border-color:var(--border-color);width:100%;margin:4px 0;" />
+      <h3>Acciones rápidas</h3>
+      <div class="inspector-actions">
+        <button id="btn-quick-text">+ Añadir texto</button>
+        <button id="btn-quick-sub">+ Añadir subtítulo</button>
+      </div>
+      <p style="color:var(--text-secondary);font-size:11px;margin:4px 0 0;">
+        Haz clic en cualquier bloque de la línea de tiempo para editar sus propiedades.
+      </p>
+    </aside>
+  `;
+}
+
+function render(): void {
+  if (!state) {
+    root.innerHTML = `<div class="empty-state"><h2>Cargando editor videdit…</h2></div>`;
+    return;
+  }
+
+  if (!state.has_project || !state.project || !state.summary) {
+    root.innerHTML = `
+      <div class="empty-state">
+        <h2>videdit — Editor de Video Local</h2>
+        <p>No hay ningún proyecto abierto en este momento.</p>
+        <p>Pide a Antigravity que cree o abra un proyecto (<code>create_project</code> / <code>open_project</code>) o ejecuta <code>videdit ui proyecto.json</code>.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const proj = state.project;
+  const summary = state.summary;
+  const isVertical = proj.settings.height > proj.settings.width;
+  const totalDur = Math.max(summary.total_duration, 1);
+  const trackWidth = Math.max(600, Math.ceil(totalDur * pxPerSecond) + 120);
+
+  // Regla temporal
+  const stepSec = pxPerSecond >= 80 ? 1 : 2;
+  let rulerHtml = "";
+  for (let s = 0; s <= Math.ceil(totalDur) + 1; s += stepSec) {
+    rulerHtml += `<div class="ruler-tick" style="left:${s * pxPerSecond}px">${s}s</div>`;
+  }
+
+  // Carril Video
+  const videoItems = summary.clips
+    .map((c) => {
+      const left = c.timeline_start * pxPerSecond;
+      const width = Math.max(28, c.duration * pxPerSecond);
+      const sel = selection.kind === "clip" && selection.id === c.id ? "selected" : "";
+      const thumb = bridge.thumbnailUrl(c.media_id);
+      const transBadge = c.transition_out
+        ? `<span class="trans-badge" title="${c.transition_out.type}">✦ ${c.transition_out.duration}s</span>`
+        : "";
+      return `<div class="track-item clip ${sel}" data-kind="clip" data-id="${c.id}" style="left:${left}px;width:${width}px;">
+        <img src="${thumb}" alt="" onerror="this.style.display='none'" />
+        <span>${c.id} (${c.duration.toFixed(1)}s)</span>
+        ${transBadge}
+      </div>`;
+    })
+    .join("");
+
+  // Carril Audio
+  const audioItems = proj.audio_track
+    .map((a) => {
+      const dur = a.source_out - a.source_in;
+      const left = a.start_at * pxPerSecond;
+      const width = Math.max(24, dur * pxPerSecond);
+      const sel = selection.kind === "audio" && selection.id === a.id ? "selected" : "";
+      return `<div class="track-item audio ${sel}" data-kind="audio" data-id="${a.id}" style="left:${left}px;width:${width}px;">
+        <span>♪ ${a.id} (${Math.round(a.volume * 100)}%)</span>
+      </div>`;
+    })
+    .join("");
+
+  // Carril Textos
+  const textItems = proj.text_track
+    .map((t) => {
+      const left = t.start * pxPerSecond;
+      const width = Math.max(24, (t.end - t.start) * pxPerSecond);
+      const sel = selection.kind === "text" && selection.id === t.id ? "selected" : "";
+      return `<div class="track-item text ${sel}" data-kind="text" data-id="${t.id}" style="left:${left}px;width:${width}px;">
+        <span>T ${escapeHtml(t.text)}</span>
+      </div>`;
+    })
+    .join("");
+
+  // Carril Subtítulos
+  const subItems = proj.subtitles.items
+    .map((s) => {
+      const left = s.start * pxPerSecond;
+      const width = Math.max(24, (s.end - s.start) * pxPerSecond);
+      const sel = selection.kind === "subtitle" && selection.id === s.id ? "selected" : "";
+      return `<div class="track-item subtitle ${sel}" data-kind="subtitle" data-id="${s.id}" style="left:${left}px;width:${width}px;">
+        <span>CC ${escapeHtml(s.text)}</span>
+      </div>`;
+    })
+    .join("");
+
+  const safeZonesHtml =
+    showSafeZones && isVertical
+      ? `<div class="safe-zones">
+          <div class="safe-zone-box" style="top:0;left:0;right:0;height:12%;">Zona superior UI (12%)</div>
+          <div class="safe-zone-box" style="bottom:0;left:0;right:0;height:22%;">Zona inferior Reels (22%)</div>
+          <div class="safe-zone-box" style="top:12%;bottom:22%;right:0;width:14%;">UI</div>
+        </div>`
+      : "";
+
+  const stageAspect = isVertical ? "aspect-ratio: 9 / 16; height: 100%;" : "aspect-ratio: 16 / 9; width: min(100%, 720px);";
+
+  const renderModalHtml = renderModalOpen
+    ? `<div class="render-modal">
+        <div class="render-card">
+          <h3 style="margin:0;">Exportar video MP4</h3>
+          <div class="field">
+            <label>Archivo de salida (.mp4)</label>
+            <input id="inp-render-out" type="text" value="${escapeHtml(
+              (state.project_path || "salida").replace(/\.json$/i, "") + "_export.mp4"
+            )}" />
+          </div>
+          <div class="field">
+            <label>Calidad</label>
+            <select id="inp-render-quality">
+              <option value="draft">Borrador rápido (draft)</option>
+              <option value="standard" selected>Estándar (recomendado)</option>
+              <option value="high">Alta calidad (high)</option>
+            </select>
+          </div>
+          ${
+            activeJob
+              ? `<div style="font-size:12px;color:${
+                  activeJob.status === "failed" ? "var(--danger)" : "var(--accent-green)"
+                };">
+                  Estado: <strong>${activeJob.status}</strong>
+                  ${activeJob.error ? `<br/>${escapeHtml(activeJob.error)}` : ""}
+                  ${activeJob.status === "completed" ? `<br/>Guardado en: ${escapeHtml(activeJob.output_path)}` : ""}
+                </div>`
+              : ""
+          }
+          <div class="inspector-actions" style="justify-content:flex-end;">
+            <button id="btn-close-render">Cerrar</button>
+            <button id="btn-start-render" class="primary" ${activeJob?.status === "running" ? "disabled" : ""}>
+              ${activeJob?.status === "running" ? "Renderizando…" : "Exportar MP4"}
+            </button>
+          </div>
+        </div>
+      </div>`
+    : "";
+
+  root.innerHTML = `
+    <div class="layout">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="brand"><span class="brand-dot"></span>videdit</span>
+          <span class="project-name" title="${escapeHtml(state.project_path || "")}">${escapeHtml(proj.name)}</span>
+          <select id="sel-preset" title="Preset de formato">
+            <option value="youtube_1080p" ${proj.settings.preset === "youtube_1080p" ? "selected" : ""}>YouTube 16:9 (1080p)</option>
+            <option value="instagram_reels" ${proj.settings.preset === "instagram_reels" ? "selected" : ""}>Instagram Reels 9:16</option>
+          </select>
+        </div>
+        <div class="topbar-right">
+          <button id="btn-undo" ${!state.can_undo ? "disabled" : ""}>↶ Deshacer</button>
+          <button id="btn-redo" ${!state.can_redo ? "disabled" : ""}>↷ Rehacer</button>
+          <button id="btn-safe" class="${showSafeZones ? "active-toggle" : ""}">Zonas seguras</button>
+          <button id="btn-open-render" class="primary">Exportar MP4</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="stage-wrap">
+          <div class="stage" style="${stageAspect}">
+            <video id="stage-blur-video" class="blur-backdrop" playsinline muted style="display:none;"></video>
+            <img id="stage-blur-image" class="blur-backdrop" alt="" style="display:none;" />
+            <video id="stage-video" playsinline style="display:none;"></video>
+            <img id="stage-image" class="stage-media" alt="" style="display:none;" />
+            <div id="overlay-layer" class="overlay-layer"></div>
+            ${safeZonesHtml}
+          </div>
+        </section>
+        ${renderInspector()}
+      </main>
+
+      <section class="timeline-panel">
+        <div class="timeline-toolbar">
+          <div class="topbar-left">
+            <button id="btn-play">${isPlaying ? "⏸ Pausa" : "▶ Reproducir"}</button>
+            <button id="btn-split-at">✂ Dividir en cabezal</button>
+            <span id="time-readout" class="time-readout">${fmtTime(playhead)} / ${fmtTime(summary.total_duration)}</span>
+          </div>
+          <div class="topbar-right">
+            <label style="font-size:11px;color:var(--text-secondary);">Zoom</label>
+            <input id="inp-zoom" type="range" min="40" max="180" value="${pxPerSecond}" style="width:90px;padding:0;" />
+          </div>
+        </div>
+        <div class="timeline-scroll" id="timeline-scroll">
+          <div class="playhead" id="playhead-line" style="left:${84 + playhead * pxPerSecond}px;"></div>
+          <div class="ruler" id="timeline-ruler" style="width:${trackWidth}px;">${rulerHtml}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Video</div>${videoItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Audio</div>${audioItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Textos</div>${textItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Subtítulos</div>${subItems}</div>
+        </div>
+      </section>
+    </div>
+    ${renderModalHtml}
+    ${toastMsg ? `<div class="toast ${toastMsg.isError ? "error" : ""}">${escapeHtml(toastMsg.text)}</div>` : ""}
+  `;
+
+  bindEvents();
+  syncStageMedia();
+  renderOverlaysOnly();
+}
+
+function bindEvents(): void {
+  document.getElementById("sel-preset")?.addEventListener("change", (ev) => {
+    const val = (ev.target as HTMLSelectElement).value;
+    void bridge.setPreset(val);
+  });
+  document.getElementById("btn-undo")?.addEventListener("click", () => void bridge.undo());
+  document.getElementById("btn-redo")?.addEventListener("click", () => void bridge.redo());
+  document.getElementById("btn-safe")?.addEventListener("click", () => {
+    showSafeZones = !showSafeZones;
+    render();
+  });
+  document.getElementById("btn-play")?.addEventListener("click", togglePlay);
+  document.getElementById("btn-open-render")?.addEventListener("click", () => {
+    renderModalOpen = true;
+    render();
+  });
+  document.getElementById("btn-close-render")?.addEventListener("click", () => {
+    renderModalOpen = false;
+    render();
+  });
+
+  document.getElementById("btn-start-render")?.addEventListener("click", async () => {
+    const out = (document.getElementById("inp-render-out") as HTMLInputElement).value.trim();
+    const q = (document.getElementById("inp-render-quality") as HTMLSelectElement).value;
+    if (!out) return;
+    try {
+      activeJob = await bridge.startRender(out, q);
+      render();
+      const poll = window.setInterval(async () => {
+        if (!activeJob) return window.clearInterval(poll);
+        try {
+          activeJob = await bridge.getRenderStatus(activeJob.job_id);
+          render();
+          if (activeJob.status !== "running") {
+            window.clearInterval(poll);
+          }
+        } catch {
+          window.clearInterval(poll);
+        }
+      }, 600);
+    } catch {
+      // toast already shown
+    }
+  });
+
+  document.getElementById("inp-zoom")?.addEventListener("input", (ev) => {
+    pxPerSecond = Number((ev.target as HTMLInputElement).value);
+    render();
+  });
+
+  document.getElementById("timeline-ruler")?.addEventListener("click", (ev) => {
+    const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    const x = Math.max(0, ev.clientX - rect.left);
+    const total = state?.summary?.total_duration ?? 0;
+    playhead = Math.min(total, Number((x / pxPerSecond).toFixed(2)));
+    updatePlayheadVisuals();
+  });
+
+  document.getElementById("btn-split-at")?.addEventListener("click", () => {
+    const active = getActiveClip(playhead);
+    if (!active) return;
+    const rel = Number((playhead - active.timeline_start).toFixed(3));
+    if (rel <= 0.05 || rel >= active.duration - 0.05) {
+      showToast("Coloca el cabezal dentro del clip para dividirlo.", true);
+      return;
+    }
+    void bridge.splitClip(active.id, rel);
+  });
+
+  document.querySelectorAll<HTMLElement>(".track-item").forEach((el) => {
+    el.addEventListener("click", () => {
+      const kind = el.dataset.kind as Selection["kind"];
+      const id = el.dataset.id!;
+      selection = { kind, id } as Selection;
+      render();
+    });
+  });
+
+  // Inspector bindings
+  if (selection.kind === "clip" && state?.project) {
+    const clipId = selection.id;
+    const idx = state.project.video_track.findIndex((c) => c.id === clipId);
+    document.getElementById("btn-save-clip")?.addEventListener("click", () => {
+      void bridge.updateClip(clipId, {
+        source_in: Number((document.getElementById("inp-in") as HTMLInputElement).value),
+        source_out: Number((document.getElementById("inp-out") as HTMLInputElement).value),
+        fit_mode: (document.getElementById("inp-fit") as HTMLSelectElement).value,
+        volume: Number((document.getElementById("inp-vol") as HTMLInputElement).value),
+        muted: (document.getElementById("inp-muted") as HTMLSelectElement).value === "true",
+        fade_in: Number((document.getElementById("inp-fi") as HTMLInputElement).value),
+        fade_out: Number((document.getElementById("inp-fo") as HTMLInputElement).value),
+      });
+    });
+    document.getElementById("btn-move-left")?.addEventListener("click", () => void bridge.moveClip(clipId, idx - 1));
+    document.getElementById("btn-move-right")?.addEventListener("click", () => void bridge.moveClip(clipId, idx + 1));
+    document.getElementById("btn-del-clip")?.addEventListener("click", () => {
+      selection = { kind: "none" };
+      void bridge.removeClip(clipId);
+    });
+    document.getElementById("btn-save-trans")?.addEventListener("click", () => {
+      const tType = (document.getElementById("inp-tr-type") as HTMLSelectElement).value;
+      const tDur = Number((document.getElementById("inp-tr-dur") as HTMLInputElement).value);
+      if (!tType) void bridge.removeTransition(clipId);
+      else void bridge.setTransition(clipId, tType, tDur);
+    });
+  }
+
+  if (selection.kind === "audio") {
+    const audioId = selection.id;
+    document.getElementById("btn-save-audio")?.addEventListener("click", () => {
+      void bridge.updateAudio(audioId, {
+        start_at: Number((document.getElementById("inp-a-start") as HTMLInputElement).value),
+        volume: Number((document.getElementById("inp-a-vol") as HTMLInputElement).value),
+        fade_in: Number((document.getElementById("inp-a-fi") as HTMLInputElement).value),
+        fade_out: Number((document.getElementById("inp-a-fo") as HTMLInputElement).value),
+      });
+    });
+    document.getElementById("btn-del-audio")?.addEventListener("click", () => {
+      selection = { kind: "none" };
+      void bridge.removeAudio(audioId);
+    });
+  }
+
+  if (selection.kind === "text" && state?.project) {
+    const textId = selection.id;
+    const ov = state.project.text_track.find((t) => t.id === textId);
+    const fontSel = document.getElementById("inp-t-font") as HTMLSelectElement | null;
+    if (fontSel && ov) fontSel.value = ov.style.font;
+
+    document.getElementById("btn-save-text")?.addEventListener("click", () => {
+      void bridge.updateText(textId, {
+        text: (document.getElementById("inp-t-text") as HTMLTextAreaElement).value,
+        start: Number((document.getElementById("inp-t-start") as HTMLInputElement).value),
+        end: Number((document.getElementById("inp-t-end") as HTMLInputElement).value),
+        position: (document.getElementById("inp-t-pos") as HTMLSelectElement).value,
+        font: (document.getElementById("inp-t-font") as HTMLSelectElement).value,
+        color: (document.getElementById("inp-t-color") as HTMLInputElement).value,
+      });
+    });
+    document.getElementById("btn-del-text")?.addEventListener("click", () => {
+      selection = { kind: "none" };
+      void bridge.removeText(textId);
+    });
+  }
+
+  if (selection.kind === "subtitle") {
+    const subId = selection.id;
+    document.getElementById("btn-save-sub")?.addEventListener("click", () => {
+      void bridge.updateSubtitle(subId, {
+        text: (document.getElementById("inp-s-text") as HTMLTextAreaElement).value,
+        start: Number((document.getElementById("inp-s-start") as HTMLInputElement).value),
+        end: Number((document.getElementById("inp-s-end") as HTMLInputElement).value),
+      });
+    });
+    document.getElementById("btn-del-sub")?.addEventListener("click", () => {
+      selection = { kind: "none" };
+      void bridge.removeSubtitle(subId);
+    });
+  }
+
+  document.getElementById("btn-save-sub-style")?.addEventListener("click", () => {
+    void bridge.setSubtitleStyle({
+      style_preset: (document.getElementById("inp-sub-preset") as HTMLSelectElement).value,
+      burn_in: (document.getElementById("inp-sub-burn") as HTMLSelectElement).value === "true",
+    });
+  });
+
+  document.getElementById("btn-quick-text")?.addEventListener("click", () => {
+    const start = Number(playhead.toFixed(2));
+    const end = Number((start + 2.0).toFixed(2));
+    void bridge.addText({ text: "Nuevo título", start, end, position: "top_safe", bg_color: "#000000AA" });
+  });
+
+  document.getElementById("btn-quick-sub")?.addEventListener("click", () => {
+    const start = Number(playhead.toFixed(2));
+    const end = Number((start + 2.0).toFixed(2));
+    void bridge.addSubtitle({ start, end, text: "Nuevo subtítulo" });
+  });
+}
+
+void bridge.init();

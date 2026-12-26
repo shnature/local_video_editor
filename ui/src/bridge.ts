@@ -1,0 +1,363 @@
+import {
+  App,
+  applyDocumentTheme,
+  applyHostStyleVariables,
+} from "@modelcontextprotocol/ext-apps";
+import type { EditorStatePayload, RenderJob } from "./types";
+
+type StateListener = (state: EditorStatePayload) => void;
+type ToastListener = (msg: string, isError?: boolean) => void;
+
+export class EditorBridge {
+  public isMcpApp = false;
+  public mediaBaseUrl = "";
+  private mcpApp: App | null = null;
+  private ws: WebSocket | null = null;
+  private onState: StateListener;
+  private onToast: ToastListener;
+
+  constructor(onState: StateListener, onToast: ToastListener) {
+    this.onState = onState;
+    this.onToast = onToast;
+  }
+
+  async init(): Promise<void> {
+    const inIframe = window.parent !== window;
+    if (inIframe) {
+      try {
+        const app = new App({ name: "videdit", version: "0.4.261226" }, {});
+        app.ontoolresult = (result: unknown) => {
+          const r = result as { structuredContent?: EditorStatePayload };
+          if (r?.structuredContent) {
+            if (r.structuredContent.media_server_url) {
+              this.mediaBaseUrl = r.structuredContent.media_server_url;
+              this.connectWebSocket(this.mediaBaseUrl);
+            }
+            this.onState(r.structuredContent);
+          }
+        };
+        app.onhostcontextchanged = (ctx) => {
+          if (ctx.theme) applyDocumentTheme(ctx.theme);
+          if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+        };
+        await app.connect();
+        this.mcpApp = app;
+        this.isMcpApp = true;
+        const ctx = app.getHostContext();
+        if (ctx?.theme) applyDocumentTheme(ctx.theme);
+        if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+        await this.refreshState();
+        return;
+      } catch {
+        // Fallback a modo navegador local
+        this.isMcpApp = false;
+      }
+    }
+
+    this.mediaBaseUrl = window.location.origin;
+    await this.refreshState();
+    this.connectWebSocket(this.mediaBaseUrl);
+  }
+
+  private connectWebSocket(baseUrl: string): void {
+    if (!baseUrl || this.ws) return;
+    try {
+      const wsUrl = baseUrl.replace(/^http/, "ws") + "/ws";
+      const ws = new WebSocket(wsUrl);
+      this.ws = ws;
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "project_updated") {
+            void this.refreshState();
+          }
+        } catch {
+          // ignore
+        }
+      };
+      ws.onclose = () => {
+        this.ws = null;
+        window.setTimeout(() => this.connectWebSocket(baseUrl), 2000);
+      };
+    } catch {
+      // ignore
+    }
+  }
+
+  mediaUrl(mediaId: string): string {
+    return `${this.mediaBaseUrl}/api/media/${encodeURIComponent(mediaId)}`;
+  }
+
+  thumbnailUrl(mediaId: string): string {
+    return `${this.mediaBaseUrl}/api/thumbnails/${encodeURIComponent(mediaId)}`;
+  }
+
+  async refreshState(): Promise<EditorStatePayload | null> {
+    if (this.isMcpApp && this.mcpApp) {
+      const res = (await this.mcpApp.callServerTool({
+        name: "get_editor_state",
+        arguments: {},
+      })) as { structuredContent?: EditorStatePayload };
+      if (res?.structuredContent) {
+        if (res.structuredContent.media_server_url) {
+          this.mediaBaseUrl = res.structuredContent.media_server_url;
+          this.connectWebSocket(this.mediaBaseUrl);
+        }
+        this.onState(res.structuredContent);
+        return res.structuredContent;
+      }
+      return null;
+    }
+
+    const resp = await fetch("/api/project");
+    const data = (await resp.json()) as EditorStatePayload;
+    this.onState(data);
+    return data;
+  }
+
+  private async restCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const resp = await fetch(path, {
+      method,
+      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      const detail = data?.detail || data?.error || `Error HTTP ${resp.status}`;
+      this.onToast(detail, true);
+      throw new Error(detail);
+    }
+    if (Array.isArray(data?.warnings)) {
+      for (const w of data.warnings) this.onToast(`Aviso: ${w}`, false);
+    }
+    return data as T;
+  }
+
+  private async mcpCall(name: string, args: Record<string, unknown>): Promise<void> {
+    if (!this.mcpApp) return;
+    const res = (await this.mcpApp.callServerTool({ name, arguments: args })) as {
+      structuredContent?: { ok?: boolean; error?: string; warnings?: string[] };
+    };
+    const sc = res?.structuredContent;
+    if (sc && sc.ok === false) {
+      this.onToast(sc.error || "Error al ejecutar la operación.", true);
+      throw new Error(sc.error || "Error MCP");
+    }
+    if (Array.isArray(sc?.warnings)) {
+      for (const w of sc.warnings) this.onToast(`Aviso: ${w}`, false);
+    }
+    await this.refreshState();
+  }
+
+  async setPreset(preset: string, fps?: number): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("set_project_preset", { preset, ...(fps ? { fps } : {}) });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", "/api/project/preset", { preset, fps });
+      this.onState(state);
+    }
+  }
+
+  async undo(): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("undo", {});
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", "/api/undo");
+      this.onState(state);
+    }
+  }
+
+  async redo(): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("redo", {});
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", "/api/redo");
+      this.onState(state);
+    }
+  }
+
+  async updateClip(clipId: string, patch: Record<string, unknown>): Promise<void> {
+    if (this.isMcpApp) {
+      if (patch.source_in !== undefined || patch.source_out !== undefined) {
+        await this.mcpCall("trim_clip", {
+          clip_id: clipId,
+          source_in: patch.source_in,
+          source_out: patch.source_out,
+        });
+      }
+      const { source_in: _si, source_out: _so, ...rest } = patch;
+      if (Object.keys(rest).length > 0) {
+        await this.mcpCall("update_clip", { clip_id: clipId, ...rest });
+      }
+    } else {
+      const state = await this.restCall<EditorStatePayload>("PATCH", `/api/clips/${clipId}`, patch);
+      this.onState(state);
+    }
+  }
+
+  async splitClip(clipId: string, atSeconds: number): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("split_clip", { clip_id: clipId, at_seconds: atSeconds });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", `/api/clips/${clipId}/split`, {
+        at_seconds: atSeconds,
+      });
+      this.onState(state);
+    }
+  }
+
+  async moveClip(clipId: string, toIndex: number): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("move_clip", { clip_id: clipId, to_index: toIndex });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", `/api/clips/${clipId}/move`, {
+        to_index: toIndex,
+      });
+      this.onState(state);
+    }
+  }
+
+  async removeClip(clipId: string): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("remove_clip", { clip_id: clipId });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("DELETE", `/api/clips/${clipId}`);
+      this.onState(state);
+    }
+  }
+
+  async setTransition(clipId: string, type: string, duration: number): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("set_transition", { clip_id: clipId, transition_type: type, duration });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("PUT", `/api/clips/${clipId}/transition`, {
+        type,
+        duration,
+      });
+      this.onState(state);
+    }
+  }
+
+  async removeTransition(clipId: string): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("remove_transition", { clip_id: clipId });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("DELETE", `/api/clips/${clipId}/transition`);
+      this.onState(state);
+    }
+  }
+
+  async updateAudio(audioId: string, patch: Record<string, unknown>): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("update_audio_clip", { audio_id: audioId, ...patch });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("PATCH", `/api/audio/${audioId}`, patch);
+      this.onState(state);
+    }
+  }
+
+  async removeAudio(audioId: string): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("remove_audio_clip", { audio_id: audioId });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("DELETE", `/api/audio/${audioId}`);
+      this.onState(state);
+    }
+  }
+
+  async addText(payload: Record<string, unknown>): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("add_text", payload);
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", "/api/texts", payload);
+      this.onState(state);
+    }
+  }
+
+  async updateText(textId: string, patch: Record<string, unknown>): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("update_text", { text_id: textId, ...patch });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("PATCH", `/api/texts/${textId}`, patch);
+      this.onState(state);
+    }
+  }
+
+  async removeText(textId: string): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("remove_text", { text_id: textId });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("DELETE", `/api/texts/${textId}`);
+      this.onState(state);
+    }
+  }
+
+  async addSubtitle(payload: { start: number; end: number; text: string }): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("add_subtitle", payload);
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", "/api/subtitles", payload);
+      this.onState(state);
+    }
+  }
+
+  async updateSubtitle(subId: string, patch: Record<string, unknown>): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("update_subtitle", { subtitle_id: subId, ...patch });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("PATCH", `/api/subtitles/${subId}`, patch);
+      this.onState(state);
+    }
+  }
+
+  async removeSubtitle(subId: string): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("remove_subtitle", { subtitle_id: subId });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("DELETE", `/api/subtitles/${subId}`);
+      this.onState(state);
+    }
+  }
+
+  async setSubtitleStyle(patch: Record<string, unknown>): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("set_subtitle_style", patch);
+    } else {
+      const state = await this.restCall<EditorStatePayload>("PATCH", "/api/subtitles/style", patch);
+      this.onState(state);
+    }
+  }
+
+  async startRender(outputPath: string, quality: string): Promise<RenderJob> {
+    if (this.isMcpApp && this.mcpApp) {
+      const res = (await this.mcpApp.callServerTool({
+        name: "render_video",
+        arguments: { output_path: outputPath, quality, background: true },
+      })) as { structuredContent?: { ok: boolean; job?: RenderJob; error?: string } };
+      if (!res?.structuredContent?.ok || !res.structuredContent.job) {
+        throw new Error(res?.structuredContent?.error || "Error al iniciar el render.");
+      }
+      return res.structuredContent.job;
+    }
+    const res = await this.restCall<{ ok: boolean; job: RenderJob }>("POST", "/api/render", {
+      output_path: outputPath,
+      quality,
+    });
+    return res.job;
+  }
+
+  async getRenderStatus(jobId: string): Promise<RenderJob> {
+    if (this.isMcpApp && this.mcpApp) {
+      const res = (await this.mcpApp.callServerTool({
+        name: "get_render_status",
+        arguments: { job_id: jobId },
+      })) as { structuredContent?: { ok: boolean; job?: RenderJob; error?: string } };
+      if (!res?.structuredContent?.ok || !res.structuredContent.job) {
+        throw new Error(res?.structuredContent?.error || "Error al consultar estado.");
+      }
+      return res.structuredContent.job;
+    }
+    const res = await this.restCall<{ ok: boolean; job: RenderJob }>("GET", `/api/render/${jobId}`);
+    return res.job;
+  }
+}

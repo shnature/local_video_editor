@@ -2,9 +2,9 @@
 Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aporte.
 
 ## Estado actual
-- **Fases 1 (`v0.1.261226`) y 2 (`v0.2.261226`) completadas, validadas y en `main`** (merge `725b963`, tag `v0.2.261226`, 25 tests en verde).
-- **Fase 3 (`v0.3.261226`) implementada y validada** en rama `spec/003-fase3-integracion-antigravity-mcp` (30 tests en verde; servidor MCP `videdit-mcp`, `undo`/`redo` y plugin instalado en `~/.gemini/config/plugins/local-video-editor`); pendiente aprobación para commit/push y merge a `main`.
-- Entorno: `uv 0.13.12` (`.venv` Python 3.12.12), `Gyan.FFmpeg 9.1` (`ffmpeg`/`ffprobe`).
+- **Fases 1 (`v0.1.261226`), 2 (`v0.2.261226`) y 3 (`v0.3.261226`) completadas, validadas y en `main`** (merge `bb39fce`, tag `v0.3.261226`, 30 tests en verde, plugin instalado localmente).
+- **Fase 4 (`v0.4.261226`) implementada y validada** en rama `spec/004-fase4-interfaz-visual-ligera` (32 tests en verde; servidor FastAPI `Range`/WS, UI single-file `492 kB`, MCP App `ui://videdit/editor.html` + `open_editor_ui` y plugin actualizado); pendiente aprobación para commit/push y merge a `main`.
+- Entorno: `uv 0.13.12` (`.venv` Python 3.12.12), `Gyan.FFmpeg 9.1`, `Node v26.15.0` / `npm 11.21.3`.
 
 ## Decisiones (y por qué)
 - **Enfoque AI-First (`project.json` + Servidor MCP + Skill):** permite que Google Antigravity edite directamente de forma determinista y no destructiva, sin automatización frágil de GUI.
@@ -23,4 +23,4 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 - En `mcp 2.x` (`mcp==2.4.1`), `FastMCP` fue renombrado a `MCPServer` (`from mcp.server.mcpserver import MCPServer`) y `call_tool()` devuelve un `CallToolResult` con `.structuredContent`.
 
 ## Próximos pasos
-- Tras aprobación del usuario: comitear y pushear Fase 3 en `spec/003-fase3-integracion-antigravity-mcp`, mergear a `main` (`v0.3.261226`) y pasar a **Fase 4** (UI ligera + servidor HTTP/WS + MCP App en Side Pane).
+- Tras aprobación del usuario: comitear/pushear Fase 4 en `spec/004-fase4-interfaz-visual-ligera`, mergear a `main` (`v0.4.261226`) y actualizar `README.md` si se desea (MVP de Fases 1–4 completo).

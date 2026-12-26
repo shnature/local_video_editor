@@ -38,6 +38,8 @@ from videdit.media.fonts import list_available_fonts
 from videdit.media.preview import render_preview_frame as core_render_preview_frame
 from videdit.media.probe import probe_media
 from videdit.media.renderer import render_project
+from videdit.server.app import build_editor_state_payload, default_ui_html_path
+from videdit.server.runner import LocalMediaServer
 from videdit.models.presets import (
     DEFAULT_FONT,
     DEFAULT_TRANSITION_DURATION,
@@ -58,6 +60,8 @@ def create_mcp_server(
     mcp = MCPServer("local-video-editor")
     sess = session or ProjectSession()
     jobs = job_manager or RenderJobManager()
+    media_server = LocalMediaServer(sess, jobs)
+    editor_app_uri = "ui://videdit/editor.html"
 
     def _ok(
         project_path: Path | None = None,
@@ -807,6 +811,78 @@ def create_mcp_server(
             return _ok(include_summary=False, job=job.to_dict())
         except VidEditError as exc:
             return _err(exc)
+
+    # --- MCP App: Interfaz Visual Ligera (Side Pane / Global) ---
+
+    @mcp.resource(
+        editor_app_uri,
+        name="Editor visual videdit",
+        mime_type="text/html;profile=mcp-app",
+        meta={
+            "ui": {
+                "prefersBorder": False,
+                "csp": {
+                    "resourceDomains": [media_server.base_url],
+                    "connectDomains": [media_server.base_url, media_server.ws_origin],
+                },
+            }
+        },
+    )
+    def editor_ui_html() -> str:
+        html_path = default_ui_html_path()
+        if not html_path.is_file():
+            return (
+                "<!doctype html><html lang='es'><body>"
+                "<h3>Interfaz visual no compilada</h3>"
+                "<p>Ejecuta <code>npm run build</code> dentro de <code>ui/</code>.</p>"
+                "</body></html>"
+            )
+        return html_path.read_text(encoding="utf-8")
+
+    @mcp.tool(
+        name="open_editor_ui",
+        title="Editor de Video (videdit)",
+        meta={
+            "ui": {"resourceUri": editor_app_uri},
+            "com.google.antigravity/ui": {
+                "entrypoints": [
+                    {
+                        "type": "aux_pane",
+                        "title": "Editor de Video",
+                        "hideFloatingComposer": True,
+                    },
+                    {
+                        "type": "global",
+                        "title": "Editor de Video",
+                    },
+                ]
+            },
+        },
+    )
+    def open_editor_ui(project_path: str | None = None) -> dict[str, Any]:
+        """Abre la interfaz visual ligera (reproductor + timeline de 4 carriles) en el Side Pane de Antigravity."""
+        try:
+            if project_path is not None:
+                sess.resolve(project_path)
+            media_url = media_server.ensure_started()
+            payload = build_editor_state_payload(sess)
+            payload["ok"] = True
+            payload["media_server_url"] = media_url
+            return payload
+        except VidEditError as exc:
+            return _err(exc)
+
+    @mcp.tool(
+        name="get_editor_state",
+        meta={"ui": {"visibility": ["app"]}},
+    )
+    def get_editor_state() -> dict[str, Any]:
+        """Herramienta interna de la MCP App para obtener el estado completo del proyecto."""
+        media_url = media_server.ensure_started()
+        payload = build_editor_state_payload(sess)
+        payload["ok"] = True
+        payload["media_server_url"] = media_url
+        return payload
 
     return mcp
 
