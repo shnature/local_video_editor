@@ -13,12 +13,14 @@ from pydantic import BaseModel
 from videdit.core.editor import (
     add_audio_clip,
     add_clip,
+    add_image_overlay,
     add_subtitle,
     add_text,
     get_project_summary,
     move_clip,
     remove_audio_clip,
     remove_clip,
+    remove_image_overlay,
     remove_subtitle,
     remove_text,
     remove_transition,
@@ -29,6 +31,7 @@ from videdit.core.editor import (
     trim_clip,
     update_audio_clip,
     update_clip,
+    update_image_overlay,
     update_subtitle,
     update_text,
 )
@@ -40,7 +43,9 @@ from videdit.media.fonts import list_available_fonts
 from videdit.models.presets import (
     DEFAULT_FONT,
     DEFAULT_TRANSITION_DURATION,
+    AudioTrackKind,
     FitMode,
+    ImagePosition,
     ProjectPreset,
     RenderQuality,
     SubtitleStylePreset,
@@ -102,23 +107,48 @@ class TransitionPayload(BaseModel):
 
 class AddAudioPayload(BaseModel):
     media_id: str
+    track: AudioTrackKind = AudioTrackKind.AUDIO
     start_at: float = 0.0
     source_in: float = 0.0
     source_out: float | None = None
     volume: float = 0.2
     muted: bool = False
+    loop: bool = False
     fade_in: float = 0.0
     fade_out: float = 0.0
 
 
 class UpdateAudioPayload(BaseModel):
+    track: AudioTrackKind | None = None
     start_at: float | None = None
     source_in: float | None = None
     source_out: float | None = None
     volume: float | None = None
     muted: bool | None = None
+    loop: bool | None = None
     fade_in: float | None = None
     fade_out: float | None = None
+
+
+class AddImagePayload(BaseModel):
+    media_id: str
+    start: float
+    end: float
+    position: ImagePosition = ImagePosition.CENTER
+    x: float | None = None
+    y: float | None = None
+    scale: float = 0.35
+    opacity: float = 1.0
+
+
+class UpdateImagePayload(BaseModel):
+    start: float | None = None
+    end: float | None = None
+    position: ImagePosition | None = None
+    x: float | None = None
+    y: float | None = None
+    scale: float | None = None
+    opacity: float | None = None
 
 
 class AddTextPayload(BaseModel):
@@ -477,11 +507,13 @@ def create_web_app(
                 lambda proj, _p, _w: add_audio_clip(
                     proj,
                     media_id=body.media_id,
+                    track=body.track,
                     start_at=body.start_at,
                     source_in=body.source_in,
                     source_out=body.source_out,
                     volume=body.volume,
                     muted=body.muted,
+                    loop=body.loop,
                     fade_in=body.fade_in,
                     fade_out=body.fade_out,
                 ),
@@ -498,11 +530,13 @@ def create_web_app(
                 lambda proj, _p, _w: update_audio_clip(
                     proj,
                     audio_id,
+                    track=body.track,
                     start_at=body.start_at,
                     source_in=body.source_in,
                     source_out=body.source_out,
                     volume=body.volume,
                     muted=body.muted,
+                    loop=body.loop,
                     fade_in=body.fade_in,
                     fade_out=body.fade_out,
                 ),
@@ -515,6 +549,60 @@ def create_web_app(
     async def api_remove_audio(audio_id: str) -> dict[str, Any]:
         try:
             _, warnings, _, _ = session.mutate(None, lambda proj, _p, _w: remove_audio_clip(proj, audio_id))
+            return await _notify_change(warnings)
+        except VidEditError as exc:
+            raise _handle_error(exc) from exc
+
+    # --- Imágenes superpuestas (image_track) ---
+
+    @app.post("/api/images")
+    async def api_add_image(body: AddImagePayload) -> dict[str, Any]:
+        try:
+            _, warnings, _, _ = session.mutate(
+                None,
+                lambda proj, _p, _w: add_image_overlay(
+                    proj,
+                    media_id=body.media_id,
+                    start=body.start,
+                    end=body.end,
+                    position=body.position,
+                    x=body.x,
+                    y=body.y,
+                    scale=body.scale,
+                    opacity=body.opacity,
+                ),
+            )
+            return await _notify_change(warnings)
+        except VidEditError as exc:
+            raise _handle_error(exc) from exc
+
+    @app.patch("/api/images/{image_id}")
+    async def api_update_image(image_id: str, body: UpdateImagePayload) -> dict[str, Any]:
+        try:
+            _, warnings, _, _ = session.mutate(
+                None,
+                lambda proj, _p, _w: update_image_overlay(
+                    proj,
+                    image_id,
+                    start=body.start,
+                    end=body.end,
+                    position=body.position,
+                    x=body.x,
+                    y=body.y,
+                    scale=body.scale,
+                    opacity=body.opacity,
+                ),
+            )
+            return await _notify_change(warnings)
+        except VidEditError as exc:
+            raise _handle_error(exc) from exc
+
+    @app.delete("/api/images/{image_id}")
+    async def api_remove_image(image_id: str) -> dict[str, Any]:
+        try:
+            _, warnings, _, _ = session.mutate(
+                None, lambda proj, _p, _w: remove_image_overlay(proj, image_id)
+            )
             return await _notify_change(warnings)
         except VidEditError as exc:
             raise _handle_error(exc) from exc

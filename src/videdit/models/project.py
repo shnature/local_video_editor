@@ -11,7 +11,9 @@ from videdit.models.presets import (
     MAX_TRANSITION_DURATION,
     MIN_TRANSITION_DURATION,
     PRESET_DIMENSIONS,
+    AudioTrackKind,
     FitMode,
+    ImagePosition,
     MediaType,
     ProjectPreset,
     SubtitleStylePreset,
@@ -103,11 +105,13 @@ class VideoClip(BaseModel):
 class AudioClip(BaseModel):
     id: str = Field(min_length=1)
     media_id: str = Field(min_length=1)
+    track: AudioTrackKind = AudioTrackKind.AUDIO
     start_at: float = Field(default=0.0, ge=0.0)
     source_in: float = Field(default=0.0, ge=0.0)
     source_out: float = Field(gt=0.0)
     volume: float = Field(default=0.2, ge=0.0, le=2.0)
     muted: bool = False
+    loop: bool = False
     fade_in: float = Field(default=0.0, ge=0.0)
     fade_out: float = Field(default=0.0, ge=0.0)
 
@@ -200,6 +204,37 @@ class SubtitleItem(BaseModel):
         return self
 
 
+class ImageOverlay(BaseModel):
+    id: str = Field(min_length=1)
+    media_id: str = Field(min_length=1)
+    start: float = Field(ge=0.0)
+    end: float = Field(gt=0.0)
+    position: ImagePosition = ImagePosition.CENTER
+    x: float | None = Field(default=None, ge=0.0, le=1.0)
+    y: float | None = Field(default=None, ge=0.0, le=1.0)
+    scale: float = Field(default=0.35, gt=0.05, le=1.0)
+    opacity: float = Field(default=1.0, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_image_overlay(self) -> "ImageOverlay":
+        if self.end <= self.start:
+            raise ValueError(
+                f"Rango de imagen inválido: end ({self.end}) debe ser mayor que start ({self.start})."
+            )
+        if self.position == ImagePosition.CUSTOM:
+            if self.x is None or self.y is None:
+                raise ValueError(
+                    "La posición 'custom' requiere coordenadas 'x' e 'y' entre 0.0 y 1.0."
+                )
+        elif self.x is not None or self.y is not None:
+            if self.x is None or self.y is None:
+                raise ValueError(
+                    "Si indicas coordenadas personalizadas, debes proporcionar tanto 'x' como 'y'."
+                )
+            self.position = ImagePosition.CUSTOM
+        return self
+
+
 class SubtitlesConfig(BaseModel):
     style_preset: SubtitleStylePreset = SubtitleStylePreset.YOUTUBE_CLASSIC
     burn_in: bool = True
@@ -214,5 +249,6 @@ class Project(BaseModel):
     media: dict[str, MediaAsset] = Field(default_factory=dict)
     video_track: list[VideoClip] = Field(default_factory=list)
     audio_track: list[AudioClip] = Field(default_factory=list)
+    image_track: list[ImageOverlay] = Field(default_factory=list)
     text_track: list[TextOverlay] = Field(default_factory=list)
     subtitles: SubtitlesConfig = Field(default_factory=SubtitlesConfig)

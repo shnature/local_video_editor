@@ -50,6 +50,22 @@ class SubtitleStylePreset(str, Enum):
     REELS_BOLD = "reels_bold"
 
 
+class AudioTrackKind(str, Enum):
+    AUDIO = "audio"
+    MUSIC = "music"
+
+
+class ImagePosition(str, Enum):
+    TOP_SAFE = "top_safe"
+    CENTER = "center"
+    BOTTOM_SAFE = "bottom_safe"
+    TOP_LEFT = "top_left"
+    TOP_RIGHT = "top_right"
+    BOTTOM_LEFT = "bottom_left"
+    BOTTOM_RIGHT = "bottom_right"
+    CUSTOM = "custom"
+
+
 @dataclass(frozen=True)
 class QualityProfile:
     preset: str

@@ -10,6 +10,19 @@ from fastapi.responses import StreamingResponse
 
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 _CHUNK_SIZE = 256 * 1024
+_MIME_FALLBACKS: dict[str, str] = {
+    ".webp": "image/webp",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska",
+    ".webm": "video/webm",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+}
 
 
 def _iter_file_range(path: Path, start: int, end: int) -> Iterator[bytes]:
@@ -32,7 +45,7 @@ def build_range_response(file_path: Path, request: Request) -> StreamingResponse
 
     file_size = resolved.stat().st_size
     content_type, _ = mimetypes.guess_type(str(resolved))
-    media_type = content_type or "application/octet-stream"
+    media_type = _MIME_FALLBACKS.get(resolved.suffix.lower()) or content_type or "application/octet-stream"
 
     base_headers = {
         "Accept-Ranges": "bytes",

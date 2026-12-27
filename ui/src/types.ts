@@ -9,6 +9,16 @@ export type TransitionType =
   | "wipe_right";
 export type TextPosition = "top_safe" | "center" | "bottom_safe" | "lower_third" | "custom";
 export type SubtitleStylePreset = "youtube_classic" | "reels_bold";
+export type AudioTrackKind = "audio" | "music";
+export type ImagePosition =
+  | "top_safe"
+  | "center"
+  | "bottom_safe"
+  | "top_left"
+  | "top_right"
+  | "bottom_left"
+  | "bottom_right"
+  | "custom";
 
 export interface ProjectSettings {
   preset: ProjectPreset;
@@ -50,13 +60,27 @@ export interface VideoClip {
 export interface AudioClip {
   id: string;
   media_id: string;
+  track?: AudioTrackKind;
   start_at: number;
   source_in: number;
   source_out: number;
   volume: number;
   muted: boolean;
+  loop?: boolean;
   fade_in: number;
   fade_out: number;
+}
+
+export interface ImageOverlay {
+  id: string;
+  media_id: string;
+  start: number;
+  end: number;
+  position: ImagePosition;
+  x: number | null;
+  y: number | null;
+  scale: number;
+  opacity: number;
 }
 
 export interface TextStyle {
@@ -101,6 +125,7 @@ export interface Project {
   media: Record<string, MediaAsset>;
   video_track: VideoClip[];
   audio_track: AudioClip[];
+  image_track?: ImageOverlay[];
   text_track: TextOverlay[];
   subtitles: SubtitlesConfig;
 }
@@ -132,6 +157,8 @@ export interface ProjectSummary {
   media_count: number;
   clip_count: number;
   audio_clip_count: number;
+  music_clip_count?: number;
+  image_overlay_count?: number;
   text_count: number;
   subtitle_count: number;
   subtitle_style: SubtitleStylePreset;
@@ -172,5 +199,6 @@ export type Selection =
   | { kind: "none" }
   | { kind: "clip"; id: string }
   | { kind: "audio"; id: string }
+  | { kind: "image"; id: string }
   | { kind: "text"; id: string }
   | { kind: "subtitle"; id: string };

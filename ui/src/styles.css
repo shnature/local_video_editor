@@ -226,6 +226,14 @@ button.active-toggle {
   z-index: 3;
 }
 
+.image-overlay-item {
+  position: absolute;
+  pointer-events: none;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+}
+
 .text-overlay-item {
   position: absolute;
   text-align: center;
@@ -441,6 +449,24 @@ button.active-toggle {
 .track-item.audio {
   background: rgba(52, 211, 153, 0.22);
   border-color: rgba(52, 211, 153, 0.5);
+}
+
+.track-item.music {
+  background: rgba(244, 114, 182, 0.22);
+  border-color: rgba(244, 114, 182, 0.55);
+}
+
+.track-item.image {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(125, 211, 252, 0.6);
+}
+
+.track-item.image img {
+  height: 22px;
+  width: 28px;
+  object-fit: cover;
+  border-radius: 3px;
+  flex-shrink: 0;
 }
 
 .track-item.text {

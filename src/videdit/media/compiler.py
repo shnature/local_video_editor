@@ -11,10 +11,11 @@ from videdit.models.presets import (
     QUALITY_PROFILES,
     XFADE_MAP,
     FitMode,
+    ImagePosition,
     MediaType,
     RenderQuality,
 )
-from videdit.models.project import Project
+from videdit.models.project import ImageOverlay, Project
 
 
 def _video_filter_for_clip(
@@ -98,6 +99,33 @@ def _ass_filter_expr(ass_path: Path, fonts_dir: Path | None = None) -> str:
         escaped_fonts = escape_ffmpeg_filter_path(fonts_dir)
         return f"ass=filename='{escaped_ass}':fontsdir='{escaped_fonts}'"
     return f"ass=filename='{escaped_ass}'"
+
+
+def _image_overlay_coords(ov: ImageOverlay, width: int, height: int) -> tuple[str, str]:
+    """Devuelve expresiones FFmpeg (x, y) respetando zonas seguras 16:9 / 9:16."""
+    is_vertical = height > width
+    left_px = int(round(width * (0.075 if is_vertical else 0.05)))
+    right_px = int(round(width * (0.148 if is_vertical else 0.05)))
+    top_px = int(round(height * (0.14 if is_vertical else 0.06)))
+    bottom_px = int(round(height * (0.24 if is_vertical else 0.08)))
+
+    if ov.position == ImagePosition.CUSTOM and ov.x is not None and ov.y is not None:
+        cx = int(round(width * ov.x))
+        cy = int(round(height * ov.y))
+        return f"max(0,min(W-w,{cx}-w/2))", f"max(0,min(H-h,{cy}-h/2))"
+    if ov.position == ImagePosition.TOP_SAFE:
+        return "(W-w)/2", str(top_px)
+    if ov.position == ImagePosition.BOTTOM_SAFE:
+        return "(W-w)/2", f"H-h-{bottom_px}"
+    if ov.position == ImagePosition.TOP_LEFT:
+        return str(left_px), str(top_px)
+    if ov.position == ImagePosition.TOP_RIGHT:
+        return f"W-w-{right_px}", str(top_px)
+    if ov.position == ImagePosition.BOTTOM_LEFT:
+        return str(left_px), f"H-h-{bottom_px}"
+    if ov.position == ImagePosition.BOTTOM_RIGHT:
+        return f"W-w-{right_px}", f"H-h-{bottom_px}"
+    return "(W-w)/2", "(H-h)/2"
 
 
 def build_video_graph(
@@ -237,6 +265,48 @@ def build_video_graph(
         if include_audio:
             audio_label = "[abase]"
 
+    # Capa opcional de imágenes superpuestas (image_track), siempre debajo de textos y subtítulos ASS
+    next_input_idx = n_clips
+    for img_i, ov in enumerate(project.image_track):
+        asset = project.media.get(ov.media_id)
+        if asset is None:
+            raise RenderError(
+                f"La imagen superpuesta '{ov.id}' referencia un media_id inexistente: '{ov.media_id}'."
+            )
+        if asset.type != MediaType.IMAGE:
+            raise RenderError(
+                f"La imagen superpuesta '{ov.id}' debe referenciar un recurso de tipo imagen ('{ov.media_id}')."
+            )
+        resolved_img = resolve_media_path(asset.path, project_path)
+        if not resolved_img.is_file():
+            raise RenderError(
+                f"Falta el archivo de imagen de '{ov.id}': {resolved_img}"
+            )
+        if resolved_output is not None and resolved_img == resolved_output:
+            raise RenderError(
+                f"La ruta de salida no puede coincidir con un archivo de entrada: {resolved_output}"
+            )
+
+        input_args.extend(["-i", str(resolved_img)])
+        target_w = max(2, int(round(width * ov.scale)))
+        img_chain = [
+            f"[{next_input_idx}:v]scale={target_w}:-2:force_original_aspect_ratio=decrease",
+            "format=rgba",
+        ]
+        if ov.opacity < 1.0:
+            img_chain.append(f"colorchannelmixer=aa={ov.opacity:.4f}")
+        img_label = f"[imgo{img_i}]"
+        filter_parts.append(",".join(img_chain) + img_label)
+
+        x_expr, y_expr = _image_overlay_coords(ov, width, height)
+        next_v_label = f"[vimg{img_i}]"
+        filter_parts.append(
+            f"{video_label}{img_label}overlay=x={x_expr}:y={y_expr}:"
+            f"enable='between(t,{ov.start:.6f},{ov.end:.6f})':eof_action=repeat{next_v_label}"
+        )
+        video_label = next_v_label
+        next_input_idx += 1
+
     # Capa opcional de textos y subtítulos .ass
     if ass_path is not None:
         ass_expr = _ass_filter_expr(ass_path, fonts_dir=fonts_dir)
@@ -275,8 +345,8 @@ def build_render_command(
     )
     assert base_a is not None
 
-    # Mezcla opcional de pista de audio secundaria (audio_track)
-    next_input_idx = len(project.video_track)
+    # Mezcla opcional de pista de audio secundaria (audio_track: audio + music)
+    next_input_idx = len(project.video_track) + len(project.image_track)
     aux_labels: list[str] = []
 
     for aux_idx, aclip in enumerate(project.audio_track):
@@ -303,17 +373,30 @@ def build_render_command(
             ["-ss", f"{aclip.source_in:.6f}", "-t", f"{dur:.6f}", "-i", str(resolved_audio)]
         )
 
-        chain = [
-            f"[{next_input_idx}:a]atrim=duration={dur:.6f}",
-            "asetpts=PTS-STARTPTS",
-            "aformat=sample_rates=48000:channel_layouts=stereo",
-            f"volume={aclip.volume:.4f}",
-        ]
+        if aclip.loop:
+            eff_dur = max(0.01, round(total_duration - aclip.start_at, 6))
+            chain = [
+                f"[{next_input_idx}:a]atrim=duration={dur:.6f}",
+                "asetpts=PTS-STARTPTS",
+                "aformat=sample_rates=48000:channel_layouts=stereo",
+                "aloop=loop=-1:size=2000000000",
+                f"atrim=duration={eff_dur:.6f}",
+                "asetpts=PTS-STARTPTS",
+                f"volume={aclip.volume:.4f}",
+            ]
+        else:
+            eff_dur = dur
+            chain = [
+                f"[{next_input_idx}:a]atrim=duration={dur:.6f}",
+                "asetpts=PTS-STARTPTS",
+                "aformat=sample_rates=48000:channel_layouts=stereo",
+                f"volume={aclip.volume:.4f}",
+            ]
         if aclip.fade_in > 0:
-            chain.append(f"afade=t=in:st=0:d={aclip.fade_in:.6f}")
+            chain.append(f"afade=t=in:st=0:d={min(aclip.fade_in, eff_dur):.6f}")
         if aclip.fade_out > 0:
-            st_out = max(0.0, dur - aclip.fade_out)
-            chain.append(f"afade=t=out:st={st_out:.6f}:d={aclip.fade_out:.6f}")
+            st_out = max(0.0, eff_dur - aclip.fade_out)
+            chain.append(f"afade=t=out:st={st_out:.6f}:d={min(aclip.fade_out, eff_dur):.6f}")
         if aclip.start_at > 0:
             delay_ms = int(round(aclip.start_at * 1000))
             chain.append(f"adelay={delay_ms}|{delay_ms}")
