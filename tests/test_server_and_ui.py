@@ -46,10 +46,13 @@ def test_web_server_rest_range_streaming_thumbnails_and_ws(tmp_path: Path) -> No
 
     app = create_web_app(sess, thumb_cache=ThumbnailCache(tmp_path / "thumbs"))
     with TestClient(app) as client:
-        # HTML single-file compilado
+        # HTML single-file compilado (contiene contención Grid y capas de escenario)
         html_resp = client.get("/")
         assert html_resp.status_code == 200
         assert "videdit" in html_resp.text
+        assert "stage-bounds" in html_resp.text
+        assert "media-error-banner" in html_resp.text
+        assert "overlay-layer" in html_resp.text
 
         # GET /api/project
         proj_resp = client.get("/api/project")
@@ -58,10 +61,11 @@ def test_web_server_rest_range_streaming_thumbnails_and_ws(tmp_path: Path) -> No
         assert data["has_project"] is True
         assert data["summary"]["clip_count"] == 1
 
-        # Streaming HTTP Range (200, 206, 416 y 404)
+        # Streaming HTTP Range (200, 206, 416 y 404) + CORP cross-origin
         full_resp = client.get("/api/media/m1")
         assert full_resp.status_code == 200
         assert full_resp.headers["accept-ranges"] == "bytes"
+        assert full_resp.headers["cross-origin-resource-policy"] == "cross-origin"
         total_len = len(full_resp.content)
         assert total_len > 100
 
@@ -76,10 +80,11 @@ def test_web_server_rest_range_streaming_thumbnails_and_ws(tmp_path: Path) -> No
         not_found = client.get("/api/media/no_existe")
         assert not_found.status_code == 404
 
-        # Miniatura JPEG cacheada
+        # Miniatura JPEG cacheada + CORP cross-origin
         thumb = client.get("/api/thumbnails/m1")
         assert thumb.status_code == 200
         assert thumb.headers["content-type"].startswith("image/jpeg")
+        assert thumb.headers["cross-origin-resource-policy"] == "cross-origin"
         assert len(thumb.content) > 500
 
         # CRUD REST + Undo/Redo

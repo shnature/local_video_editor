@@ -398,3 +398,29 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `.venv\Scripts\pytest.exe -v` → **36 passed in 13.85s, 0 warnings**.
 - `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
 - Pendiente aprobación del usuario para comitear/pushear en rama y mergear a `main`.
+
+
+---
+
+## 2026-12-26 — Spec 007: Visibilidad del reproductor y layout responsive en el Side Pane (`v0.7.261226`)
+
+### Archivos creados
+- `specs/007_fix_ui_sidepane_stage_visibility/{spec.md,PLAN.md,VALIDATION.md}` — Documentación SDD completa del análisis de causa raíz, plan técnico y resultados de validación en Chromium headless.
+- `ui/src/video_sync.ts` — Sincronización estable de `<video>` (`syncVideoElement`, `applyPendingVideoSeek` diferido hasta `loadedmetadata`, `formatVideoError` en español).
+- `ui/src/video_sync.test.ts` — Pruebas unitarias en Node (`node --test`).
+
+### Archivos modificados
+- `ui/src/styles.css` — Contención estricta de CSS Grid/Flex (`grid-template-columns: minmax(0, 1fr)` en `.layout`, `min-width: 0` en contenedores), `.stage-bounds` con `container-type: size` (`cqw`/`cqh`) para 9:16 y 16:9 exactos, capas `z-index` explícitas (`overlay-layer: 3`, `safe-zones: 4`), `.media-error-banner` y layout responsive `<= 760px` con inspector desplegable.
+- `ui/src/main.ts` — Integración de `syncVideoElement` sin reconstruir `root.innerHTML` en `togglePlay()` ni al terminar la reproducción, escucha de `loadedmetadata`/`loadeddata`/`error`, botón de alternancia **Inspector** en paneles estrechos y escalado legible de subtítulos/textos con `cqw`.
+- `src/videdit/server/streaming.py`, `src/videdit/server/app.py` — Añadida cabecera `Cross-Origin-Resource-Policy: cross-origin` en medios y miniaturas.
+- `src/videdit/ui_dist/index.html` — Recompilado (`499.34 kB`).
+- `pyproject.toml`, `src/videdit/__init__.py`, `ui/package.json`, `ui/src/bridge.ts` — Versión `0.7.261226`.
+- `tests/test_server_and_ui.py` — Verificación de cabecera `Cross-Origin-Resource-Policy: cross-origin` y reglas de contención/capas en `ui_dist/index.html`.
+- `MEMORY.md` — Actualizado estado con Spec 007 y aprendizaje sobre contención CSS Grid (`minmax(0, 1fr)` + `min-width: 0`).
+
+### Verificación
+- `cd ui && npm test` → **6 passed, 0 failed**.
+- `cd ui && npm run build` → compilado `src/videdit/ui_dist/index.html` (`499.34 kB`, 0 errores TS).
+- `.venv\Scripts\pytest.exe -v` → **36 passed in 13.67s, 0 warnings**.
+- Verificación real en Chromium headless (`380×750`, `480×750`, `600×750`, `1280×750`, 9:16 y 16:9, timeline de 40 s con `trackWidth = 3720 px`) → **8/8 OK**, capturas visuales `480×750` verificadas.
+- `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.

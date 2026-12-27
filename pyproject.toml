@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "videdit"
-version = "0.6.261226"
+version = "0.7.261226"
 description = "Editor de video sencillo, ligero y local para uso personal y Google Antigravity"
 readme = "DESIGN.md"
 requires-python = ">=3.11"

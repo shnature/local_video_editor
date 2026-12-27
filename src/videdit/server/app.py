@@ -332,7 +332,10 @@ def create_web_app(
         return FileResponse(
             thumb_path,
             media_type="image/jpeg",
-            headers={"Access-Control-Allow-Origin": "*"},
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Cross-Origin-Resource-Policy": "cross-origin",
+            },
         )
 
     # --- Mutaciones del proyecto ---

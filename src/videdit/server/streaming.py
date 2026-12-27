@@ -37,6 +37,7 @@ def build_range_response(file_path: Path, request: Request) -> StreamingResponse
     base_headers = {
         "Accept-Ranges": "bytes",
         "Access-Control-Allow-Origin": "*",
+        "Cross-Origin-Resource-Policy": "cross-origin",
         "Cache-Control": "no-cache",
     }
 
