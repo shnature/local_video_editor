@@ -474,3 +474,26 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `node --test --experimental-strip-types ui/src/audio_sync.test.ts ui/src/timeline_drag.test.ts` → **10 passed, 0 failed**.
 - `uv run --no-sync pytest` → **42 passed, 0 failed** (39 existentes + 3 nuevos en `test_phase9_manual_editing_and_export.py`).
 - Pendiente aprobación del usuario para comitear/pushear en rama `spec/009-manual-editing-and-export` y mergear a `main`.
+
+
+---
+
+## 2026-12-28 — Spec 010: Previsualización de transiciones y fade in/out en el editor (`v0.10.281226`)
+
+### Archivos creados
+- `specs/010_preview_transitions_and_fades/spec.md`, `PLAN.md`, `VALIDATION.md` — Documentación SDD paso a paso de la Spec 010.
+- `ui/src/stage_compose.ts` — Módulo puro `computeClipFadeFactor` y `computeStageComposition` para calcular opacidad, `transform`, `clipPath`, `zIndex` y `effectiveVolume` en doble capa por paridad (`clip.index % 2`).
+- `ui/src/stage_compose.test.ts` — Pruebas unitarias en Node cubriendo `fade_in`/`fade_out`, `muted`, las 6 transiciones y limpieza de capa.
+
+### Archivos modificados
+- `AGENTS.md` — Añadida regla explícita de SDD paso a paso con preguntas al elaborar la spec y aprobación obligatoria antes de cada fase.
+- `ui/src/main.ts`, `ui/src/styles.css` — Escenario de doble capa (`#stage-layer-0` y `#stage-layer-1`) con sincronización en vivo de transiciones y fades tanto en `Play` como en pausa (*scrubbing*).
+- `src/videdit/ui_dist/index.html` — Recompilado (`526.79 kB`).
+- `pyproject.toml`, `src/videdit/__init__.py`, `ui/package.json`, `ui/src/bridge.ts` — Versión `0.10.281226`.
+- `MEMORY.md` — Actualizado estado tras merge de Spec 009 y validación de Spec 010.
+
+### Verificación
+- `npm --prefix ui run build` → `src/videdit/ui_dist/index.html` (`526.79 kB`, 0 errores TS).
+- `node --test --experimental-strip-types ui/src/audio_sync.test.ts ui/src/timeline_drag.test.ts ui/src/stage_compose.test.ts` → **15 passed, 0 failed**.
+- `uv run --no-sync pytest` → **42 passed, 0 failed** (17.04s).
+- Pendiente aprobación del usuario para comitear/pushear en rama `spec/010-preview-transitions-and-fades` y mergear a `main`.

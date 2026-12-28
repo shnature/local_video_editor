@@ -1,6 +1,7 @@
 import "./styles.css";
 import { AudioTrackPool } from "./audio_sync";
 import { EditorBridge } from "./bridge";
+import { computeStageComposition, type StageLayerState } from "./stage_compose";
 import { computeDragResult, type DragMode, type DragResult, type DragTarget } from "./timeline_drag";
 import { applyPendingVideoSeek, formatVideoError, syncVideoElement } from "./video_sync";
 import type {
@@ -87,32 +88,42 @@ function getActiveClip(time: number): ClipSummary | null {
   return clips[0] ?? null;
 }
 
-function syncStageMedia(): void {
-  const videoEl = document.getElementById("stage-video") as HTMLVideoElement | null;
-  const imgEl = document.getElementById("stage-image") as HTMLImageElement | null;
-  const blurVid = document.getElementById("stage-blur-video") as HTMLVideoElement | null;
-  const blurImg = document.getElementById("stage-blur-image") as HTMLImageElement | null;
-  if (!state?.project || !state.summary) {
-    audioPool.clear();
+function syncStageLayer(slot: 0 | 1, layerState: StageLayerState | null): void {
+  const layerEl = document.getElementById(`stage-layer-${slot}`) as HTMLDivElement | null;
+  const videoEl = document.getElementById(`stage-video-${slot}`) as HTMLVideoElement | null;
+  const imgEl = document.getElementById(`stage-image-${slot}`) as HTMLImageElement | null;
+  const blurVid = document.getElementById(`stage-blur-video-${slot}`) as HTMLVideoElement | null;
+  const blurImg = document.getElementById(`stage-blur-image-${slot}`) as HTMLImageElement | null;
+  if (!layerEl) return;
+
+  if (!layerState || !state?.project) {
+    layerEl.style.display = "none";
+    layerEl.style.opacity = "1";
+    layerEl.style.transform = "";
+    layerEl.style.clipPath = "";
+    layerEl.style.zIndex = "1";
+    if (videoEl && !videoEl.paused) videoEl.pause();
+    if (blurVid && !blurVid.paused) blurVid.pause();
     return;
   }
 
-  audioPool.sync(
-    state.project.audio_track,
-    playhead,
-    isPlaying,
-    (id) => bridge.mediaUrl(id),
-    state.summary.total_duration
-  );
-
-  const active = getActiveClip(playhead);
-  if (!active) return;
-
+  const active = layerState.clip;
   const asset = state.project.media[active.media_id];
-  if (!asset) return;
+  if (!asset) {
+    layerEl.style.display = "none";
+    if (videoEl && !videoEl.paused) videoEl.pause();
+    if (blurVid && !blurVid.paused) blurVid.pause();
+    return;
+  }
+
+  layerEl.style.display = "block";
+  layerEl.style.opacity = String(layerState.opacity);
+  layerEl.style.transform = layerState.transform;
+  layerEl.style.clipPath = layerState.clipPath;
+  layerEl.style.zIndex = String(layerState.zIndex);
 
   const url = bridge.mediaUrl(active.media_id);
-  const localTime = Math.max(0, active.source_in + (playhead - active.timeline_start));
+  const localTime = layerState.localTime;
   const objectFit = active.fit_mode === "cover" ? "cover" : "contain";
 
   if (asset.type === "video" && videoEl) {
@@ -121,8 +132,8 @@ function syncStageMedia(): void {
       url,
       localTime,
       isPlaying,
-      muted: active.muted,
-      volume: active.volume,
+      muted: layerState.muted,
+      volume: layerState.effectiveVolume,
       objectFit,
     });
     if (syncRes.sourceChanged) {
@@ -173,6 +184,27 @@ function syncStageMedia(): void {
       if (!blurVid.paused) blurVid.pause();
     }
   }
+}
+
+function syncStageMedia(): void {
+  if (!state?.project || !state.summary) {
+    audioPool.clear();
+    syncStageLayer(0, null);
+    syncStageLayer(1, null);
+    return;
+  }
+
+  audioPool.sync(
+    state.project.audio_track,
+    playhead,
+    isPlaying,
+    (id) => bridge.mediaUrl(id),
+    state.summary.total_duration
+  );
+
+  const comp = computeStageComposition(state.summary.clips, playhead);
+  syncStageLayer(0, comp.layers[0]);
+  syncStageLayer(1, comp.layers[1]);
 }
 
 function tickPlayback(ts: number): void {
@@ -909,10 +941,18 @@ function render(): void {
         <section class="stage-wrap">
           <div class="stage-bounds">
             <div class="stage ${stageClass}">
-              <video id="stage-blur-video" class="blur-backdrop" playsinline muted style="display:none;"></video>
-              <img id="stage-blur-image" class="blur-backdrop" alt="" style="display:none;" />
-              <video id="stage-video" class="stage-media" playsinline preload="auto" style="display:none;"></video>
-              <img id="stage-image" class="stage-media" alt="" style="display:none;" />
+              <div id="stage-layer-0" class="stage-layer" style="display:none;">
+                <video id="stage-blur-video-0" class="blur-backdrop" playsinline muted style="display:none;"></video>
+                <img id="stage-blur-image-0" class="blur-backdrop" alt="" style="display:none;" />
+                <video id="stage-video-0" class="stage-media" playsinline preload="auto" style="display:none;"></video>
+                <img id="stage-image-0" class="stage-media" alt="" style="display:none;" />
+              </div>
+              <div id="stage-layer-1" class="stage-layer" style="display:none;">
+                <video id="stage-blur-video-1" class="blur-backdrop" playsinline muted style="display:none;"></video>
+                <img id="stage-blur-image-1" class="blur-backdrop" alt="" style="display:none;" />
+                <video id="stage-video-1" class="stage-media" playsinline preload="auto" style="display:none;"></video>
+                <img id="stage-image-1" class="stage-media" alt="" style="display:none;" />
+              </div>
               <div id="media-error-banner" class="media-error-banner" style="display:${mediaErrorMsg ? "block" : "none"};">${mediaErrorMsg ? escapeHtml(mediaErrorMsg) : ""}</div>
               <div id="overlay-layer" class="overlay-layer"></div>
               ${safeZonesHtml}
@@ -974,31 +1014,33 @@ function bindEvents(): void {
   document.getElementById("btn-toggle-inspector")?.addEventListener("click", () => toggleInspector());
   document.getElementById("btn-close-inspector")?.addEventListener("click", () => toggleInspector(false));
 
-  const stageVideo = document.getElementById("stage-video") as HTMLVideoElement | null;
-  const stageBlurVideo = document.getElementById("stage-blur-video") as HTMLVideoElement | null;
-  const stageImage = document.getElementById("stage-image") as HTMLImageElement | null;
-  stageVideo?.addEventListener("loadedmetadata", () => {
-    applyPendingVideoSeek(stageVideo);
-  });
-  stageVideo?.addEventListener("loadeddata", () => {
-    updateMediaErrorBanner(null);
-  });
-  stageVideo?.addEventListener("error", () => {
-    if (stageVideo.src) {
-      updateMediaErrorBanner(formatVideoError(stageVideo.error?.code));
-    }
-  });
-  stageBlurVideo?.addEventListener("loadedmetadata", () => {
-    applyPendingVideoSeek(stageBlurVideo);
-  });
-  stageImage?.addEventListener("load", () => {
-    updateMediaErrorBanner(null);
-  });
-  stageImage?.addEventListener("error", () => {
-    if (stageImage.src) {
-      updateMediaErrorBanner("No se pudo cargar la imagen en la vista previa.");
-    }
-  });
+  for (const slot of [0, 1] as const) {
+    const stageVideo = document.getElementById(`stage-video-${slot}`) as HTMLVideoElement | null;
+    const stageBlurVideo = document.getElementById(`stage-blur-video-${slot}`) as HTMLVideoElement | null;
+    const stageImage = document.getElementById(`stage-image-${slot}`) as HTMLImageElement | null;
+    stageVideo?.addEventListener("loadedmetadata", () => {
+      applyPendingVideoSeek(stageVideo);
+    });
+    stageVideo?.addEventListener("loadeddata", () => {
+      updateMediaErrorBanner(null);
+    });
+    stageVideo?.addEventListener("error", () => {
+      if (stageVideo.src) {
+        updateMediaErrorBanner(formatVideoError(stageVideo.error?.code));
+      }
+    });
+    stageBlurVideo?.addEventListener("loadedmetadata", () => {
+      applyPendingVideoSeek(stageBlurVideo);
+    });
+    stageImage?.addEventListener("load", () => {
+      updateMediaErrorBanner(null);
+    });
+    stageImage?.addEventListener("error", () => {
+      if (stageImage.src) {
+        updateMediaErrorBanner("No se pudo cargar la imagen en la vista previa.");
+      }
+    });
+  }
   document.getElementById("btn-play")?.addEventListener("click", togglePlay);
   document.getElementById("btn-open-render")?.addEventListener("click", () => {
     renderModalOpen = true;

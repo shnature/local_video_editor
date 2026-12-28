@@ -183,6 +183,17 @@ button.active-toggle {
   aspect-ratio: 16 / 9;
 }
 
+.stage .stage-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  pointer-events: none;
+  will-change: opacity, transform, clip-path;
+}
+
 .stage .stage-media {
   position: absolute;
   inset: 0;
@@ -215,7 +226,7 @@ button.active-toggle {
   line-height: 1.35;
   text-align: center;
   pointer-events: none;
-  z-index: 2;
+  z-index: 4;
 }
 
 .overlay-layer {
@@ -223,7 +234,7 @@ button.active-toggle {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
-  z-index: 3;
+  z-index: 5;
 }
 
 .image-overlay-item {

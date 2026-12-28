@@ -36,11 +36,11 @@ Editor de video sencillo, ligero y 100% local para uso personal, diseñado para 
 - **Zonas seguras en Reels (9:16):** evita colocar textos o subtítulos en los márgenes donde Instagram superpone botones y descripción (zona inferior y borde derecho).
 
 ## Flujo de desarrollo (Spec-Driven Development)
-**Todo desarrollo del proyecto** (nuevas funcionalidades, mejoras y correcciones de errores, no solo las fases iniciales de `DESIGN.md`) se realiza siguiendo un ciclo SDD sencillo y ordenado, guardando toda la documentación en `specs/<Nombre_spec>/`:
-1. **Especificación (`spec.md`):** redactar `specs/<Nombre_spec>/spec.md` usando la plantilla `SpecDrivenDev_/spec_plantilla.md` (contexto, historias de usuario, requisitos en formato EARS, casos límite, fuera de alcance, criterios de finalización y dudas abiertas). No avanzar si hay dudas bloqueantes sin resolver.
-2. **Planificación (`PLAN.md`):** redactar `specs/<Nombre_spec>/PLAN.md` detallando los archivos, componentes, pasos técnicos y pruebas necesarias para cumplir con `spec.md`.
-3. **Implementación:** implementar el código siguiendo `PLAN.md` de forma enfocada y sin introducir alcance extra.
-4. **Validación:** comprobar todos los criterios de finalización de `spec.md` (pruebas unitarias, verificación multimedia/visual) y dejar registro de los resultados en la carpeta de la spec y en `DEV_LOG.md`.
+**Todo desarrollo del proyecto** (nuevas funcionalidades, mejoras y correcciones de errores, no solo las fases iniciales de `DESIGN.md`) se realiza siguiendo un ciclo SDD sencillo y ordenado **paso a paso, nunca avanzando automáticamente entre fases**, guardando toda la documentación en `specs/<Nombre_spec>/`:
+1. **Especificación (`spec.md`):** antes de redactar o cerrar `spec.md`, hacer preguntas aclaratorias al usuario sobre alcance, comportamiento esperado y casos límite; luego redactar `specs/<Nombre_spec>/spec.md` usando la plantilla `SpecDrivenDev_/spec_plantilla.md` (contexto, historias de usuario, requisitos en formato EARS, casos límite, fuera de alcance, criterios de finalización y dudas abiertas). **Detenerse y pedir aprobación explícita del usuario antes de pasar al paso 2.**
+2. **Planificación (`PLAN.md`):** redactar `specs/<Nombre_spec>/PLAN.md` detallando los archivos, componentes, pasos técnicos y pruebas necesarias para cumplir con `spec.md`. **Detenerse y pedir aprobación explícita del usuario antes de pasar al paso 3.**
+3. **Implementación:** implementar el código siguiendo `PLAN.md` de forma enfocada y sin introducir alcance extra. **Al terminar, pedir aprobación explícita del usuario antes de cerrar/validar o comitear si corresponde.**
+4. **Validación:** comprobar todos los criterios de finalización de `spec.md` (pruebas unitarias, verificación multimedia/visual) y dejar registro de los resultados en la carpeta de la spec y en `DEV_LOG.md`. **Esperar aprobación explícita del usuario antes de comitear, pushear o mergear a `main`.**
 
 ## Git, ramas y versionado
 - **Una rama por spec:** el desarrollo de cada nueva spec (feature, mejora o fix) se realiza en su propia rama (p. ej. `spec/006-fix-...`). Solo cuando la spec esté completamente validada se hace merge a `main`.
@@ -72,7 +72,7 @@ Editor de video sencillo, ligero y 100% local para uso personal, diseñado para 
 ## Límites
 - ✅ **Siempre:**
   - Leer `MEMORY.md` al iniciar una sesión.
-  - Seguir el flujo SDD (`spec.md` → `PLAN.md` → Implementación → Validación) en `specs/<Nombre_spec>/` para todo desarrollo (funcionalidades, mejoras y correcciones de errores).
+  - Seguir el flujo SDD paso a paso (`spec.md` → aprobación → `PLAN.md` → aprobación → Implementación → Validación) en `specs/<Nombre_spec>/` para todo desarrollo (funcionalidades, mejoras y correcciones de errores), haciendo preguntas al elaborar la spec y pidiendo aprobación explícita antes de cada siguiente fase.
   - Desarrollar cada nueva spec en su propia rama y mergear a `main` solo tras validar.
   - Pedir aprobación previa al usuario antes de hacer `git commit` (y hacer `git push` de la rama tras cada commit aprobado; pedir también aprobación antes de mergear a `main`).
   - Mantener el versionado `0.<n>.<DDMMAA>` por cada spec.
