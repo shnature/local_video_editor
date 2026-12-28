@@ -170,6 +170,7 @@ export interface ProjectSummary {
 export interface EditorStatePayload {
   has_project: boolean;
   project_path: string | null;
+  default_projects_dir?: string;
   project: Project | null;
   summary: ProjectSummary | null;
   can_undo: boolean;

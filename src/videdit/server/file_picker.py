@@ -43,6 +43,20 @@ _TK_FILTERS: dict[str, tuple[str, list[tuple[str, str]]]] = {
             ("Todos los archivos", "*.*"),
         ],
     ),
+    "project": (
+        "Abrir proyecto videdit (.json)",
+        [
+            ("Proyectos videdit", "*.json"),
+            ("Todos los archivos", "*.*"),
+        ],
+    ),
+    "project_save": (
+        "Guardar nuevo proyecto videdit (.json)",
+        [
+            ("Proyectos videdit", "*.json"),
+            ("Todos los archivos", "*.*"),
+        ],
+    ),
     "any": (
         "Seleccionar archivo multimedia o subtítulos",
         [
@@ -61,6 +75,8 @@ _PS_FILTERS: dict[str, tuple[str, str]] = {
     "music": ("Seleccionar musica", "Musica y audio|*.mp3;*.wav;*.m4a;*.aac;*.ogg;*.flac|Todos|*.*"),
     "image": ("Seleccionar imagen", "Imagenes|*.png;*.jpg;*.jpeg;*.webp|Todos|*.*"),
     "subtitle": ("Seleccionar subtitulos", "Subtitulos SRT|*.srt|Todos|*.*"),
+    "project": ("Abrir proyecto videdit", "Proyectos videdit|*.json|Todos|*.*"),
+    "project_save": ("Guardar nuevo proyecto videdit", "Proyectos videdit|*.json|Todos|*.*"),
     "any": (
         "Seleccionar archivo",
         "Medios soportados|*.mp4;*.mov;*.mkv;*.webm;*.mp3;*.wav;*.m4a;*.aac;*.ogg;*.flac;*.png;*.jpg;*.jpeg;*.webp;*.srt|Todos|*.*",
@@ -70,6 +86,7 @@ _PS_FILTERS: dict[str, tuple[str, str]] = {
 
 def _pick_with_tkinter(kind: str) -> str | None:
     title, filetypes = _TK_FILTERS.get(kind, _TK_FILTERS["any"])
+    is_save = kind == "project_save"
     script = (
         "import json, sys, tkinter as tk\n"
         "from tkinter import filedialog\n"
@@ -80,11 +97,14 @@ def _pick_with_tkinter(kind: str) -> str | None:
         "    root.attributes('-topmost', True)\n"
         "except Exception:\n"
         "    pass\n"
-        "path = filedialog.askopenfilename(title=cfg['title'], filetypes=[tuple(x) for x in cfg['filetypes']])\n"
+        "if cfg.get('save'):\n"
+        "    path = filedialog.asksaveasfilename(title=cfg['title'], defaultextension='.json', initialfile='project.json', filetypes=[tuple(x) for x in cfg['filetypes']])\n"
+        "else:\n"
+        "    path = filedialog.askopenfilename(title=cfg['title'], filetypes=[tuple(x) for x in cfg['filetypes']])\n"
         "root.destroy()\n"
         "print(path or '')\n"
     )
-    payload = json.dumps({"title": title, "filetypes": filetypes})
+    payload = json.dumps({"title": title, "filetypes": filetypes, "save": is_save})
     res = subprocess.run(
         [sys.executable, "-c", script, payload],
         capture_output=True,
@@ -99,14 +119,26 @@ def _pick_with_tkinter(kind: str) -> str | None:
 
 def _pick_with_powershell(kind: str) -> str | None:
     title, ps_filter = _PS_FILTERS.get(kind, _PS_FILTERS["any"])
-    ps_script = (
-        "Add-Type -AssemblyName System.Windows.Forms; "
-        "$d = New-Object System.Windows.Forms.OpenFileDialog; "
-        f"$d.Title = '{title}'; "
-        f"$d.Filter = '{ps_filter}'; "
-        "$r = $d.ShowDialog(); "
-        "if ($r -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }"
-    )
+    if kind == "project_save":
+        ps_script = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$d = New-Object System.Windows.Forms.SaveFileDialog; "
+            f"$d.Title = '{title}'; "
+            f"$d.Filter = '{ps_filter}'; "
+            "$d.DefaultExt = 'json'; "
+            "$d.FileName = 'project.json'; "
+            "$r = $d.ShowDialog(); "
+            "if ($r -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }"
+        )
+    else:
+        ps_script = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+            f"$d.Title = '{title}'; "
+            f"$d.Filter = '{ps_filter}'; "
+            "$r = $d.ShowDialog(); "
+            "if ($r -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }"
+        )
     res = subprocess.run(
         ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
         capture_output=True,
