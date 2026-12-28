@@ -28,15 +28,23 @@ interface PoolEntry {
 export function computeAudioClipState(
   clip: AudioClip,
   playhead: number,
-  isPlaying: boolean
+  isPlaying: boolean,
+  totalDuration?: number
 ): AudioClipPlaybackState {
   const duration = Math.max(0, clip.source_out - clip.source_in);
-  const clipEnd = clip.start_at + duration;
+  const isLoop = Boolean(clip.loop);
+  const clipEnd = isLoop
+    ? totalDuration !== undefined
+      ? Math.max(clip.start_at, totalDuration)
+      : Number.POSITIVE_INFINITY
+    : clip.start_at + duration;
   const active = duration > 0 && playhead >= clip.start_at && playhead < clipEnd;
 
   const elapsed = Math.max(0, playhead - clip.start_at);
-  const remaining = Math.max(0, clipEnd - playhead);
-  const localTime = Math.min(clip.source_out, clip.source_in + elapsed);
+  const remaining = Number.isFinite(clipEnd) ? Math.max(0, clipEnd - playhead) : Number.POSITIVE_INFINITY;
+  const localTime = isLoop
+    ? clip.source_in + (duration > 0 ? elapsed % duration : 0)
+    : Math.min(clip.source_out, clip.source_in + elapsed);
 
   let fadeFactor = 1.0;
   if (active) {
@@ -114,7 +122,8 @@ export class AudioTrackPool {
     clips: AudioClip[],
     playhead: number,
     isPlaying: boolean,
-    getMediaUrl: (mediaId: string) => string
+    getMediaUrl: (mediaId: string) => string,
+    totalDuration?: number
   ): void {
     this.reconcile(clips, getMediaUrl);
 
@@ -123,7 +132,7 @@ export class AudioTrackPool {
       if (!entry) continue;
 
       const el = entry.el;
-      const st = computeAudioClipState(clip, playhead, isPlaying);
+      const st = computeAudioClipState(clip, playhead, isPlaying, totalDuration);
 
       el.muted = st.muted;
       el.volume = st.volume;

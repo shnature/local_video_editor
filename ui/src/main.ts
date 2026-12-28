@@ -5,6 +5,7 @@ import { applyPendingVideoSeek, formatVideoError, syncVideoElement } from "./vid
 import type {
   ClipSummary,
   EditorStatePayload,
+  ImageOverlay,
   RenderJob,
   Selection,
   TextOverlay,
@@ -93,7 +94,13 @@ function syncStageMedia(): void {
     return;
   }
 
-  audioPool.sync(state.project.audio_track, playhead, isPlaying, (id) => bridge.mediaUrl(id));
+  audioPool.sync(
+    state.project.audio_track,
+    playhead,
+    isPlaying,
+    (id) => bridge.mediaUrl(id),
+    state.summary.total_duration
+  );
 
   const active = getActiveClip(playhead);
   if (!active) return;
@@ -233,18 +240,42 @@ function textPositionStyle(ov: TextOverlay, isVertical: boolean): string {
   return `left:${leftMargin};right:${rightMargin};bottom:${isVertical ? "23.5%" : "8%"};`;
 }
 
+function imagePositionStyle(ov: ImageOverlay, isVertical: boolean): string {
+  const leftM = isVertical ? "7.5%" : "5%";
+  const rightM = isVertical ? "14.8%" : "5%";
+  const topM = isVertical ? "14%" : "6%";
+  const bottomM = isVertical ? "24%" : "8%";
+  if (ov.position === "custom" && ov.x !== null && ov.y !== null) {
+    return `left:${ov.x * 100}%;top:${ov.y * 100}%;transform:translate(-50%,-50%);`;
+  }
+  if (ov.position === "top_safe") return `left:50%;top:${topM};transform:translateX(-50%);`;
+  if (ov.position === "bottom_safe") return `left:50%;bottom:${bottomM};transform:translateX(-50%);`;
+  if (ov.position === "top_left") return `left:${leftM};top:${topM};`;
+  if (ov.position === "top_right") return `right:${rightM};top:${topM};`;
+  if (ov.position === "bottom_left") return `left:${leftM};bottom:${bottomM};`;
+  if (ov.position === "bottom_right") return `right:${rightM};bottom:${bottomM};`;
+  return "left:50%;top:50%;transform:translate(-50%,-50%);";
+}
+
 function renderOverlaysOnly(): void {
   const layer = document.getElementById("overlay-layer");
   if (!layer || !state?.project) return;
   const proj = state.project;
   const isVertical = proj.settings.height > proj.settings.width;
 
+  const activeImages = (proj.image_track ?? []).filter((img) => playhead >= img.start && playhead <= img.end);
   const activeTexts = proj.text_track.filter((t) => playhead >= t.start && playhead <= t.end);
   const activeSubs = proj.subtitles.burn_in
     ? proj.subtitles.items.filter((s) => playhead >= s.start && playhead <= s.end)
     : [];
 
   let html = "";
+  for (const img of activeImages) {
+    const pos = imagePositionStyle(img, isVertical);
+    const widthPct = Math.round(img.scale * 1000) / 10;
+    const url = bridge.mediaUrl(img.media_id);
+    html += `<img class="image-overlay-item" src="${url}" alt="" style="${pos}width:${widthPct}%;opacity:${img.opacity};" />`;
+  }
   const textFontSize = isVertical ? "clamp(11px, 5.2cqw, 17px)" : "clamp(12px, 3.2cqw, 19px)";
   const subFontSize = isVertical ? "clamp(11px, 4.6cqw, 16px)" : "clamp(11px, 2.7cqw, 16px)";
   for (const ov of activeTexts) {
@@ -356,9 +387,27 @@ function renderInspector(): string {
     const selId = selection.id;
     const ac = proj.audio_track.find((a) => a.id === selId);
     if (!ac) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento.</p></aside>`;
+    const trackVal = ac.track ?? "audio";
+    const loopVal = Boolean(ac.loop);
     return `
       <aside class="inspector">
-        <div class="inspector-header"><h3>Audio ${ac.id} (${ac.media_id})</h3>${closeBtn}</div>
+        <div class="inspector-header"><h3>${trackVal === "music" ? "Música" : "Audio"} ${ac.id} (${ac.media_id})</h3>${closeBtn}</div>
+        <div class="field-row">
+          <div class="field">
+            <label>Carril</label>
+            <select id="inp-a-track">
+              <option value="audio" ${trackVal === "audio" ? "selected" : ""}>Audio (voz/efectos)</option>
+              <option value="music" ${trackVal === "music" ? "selected" : ""}>Música</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Repetir en bucle</label>
+            <select id="inp-a-loop">
+              <option value="false" ${!loopVal ? "selected" : ""}>No</option>
+              <option value="true" ${loopVal ? "selected" : ""}>Sí (loop)</option>
+            </select>
+          </div>
+        </div>
         <div class="field-row">
           <div class="field"><label>Inicio timeline (s)</label><input id="inp-a-start" type="number" step="0.1" min="0" value="${ac.start_at}" /></div>
           <div class="field"><label>Volumen</label><input id="inp-a-vol" type="number" step="0.05" min="0" max="2" value="${ac.volume}" /></div>
@@ -377,6 +426,41 @@ function renderInspector(): string {
         <div class="inspector-actions">
           <button id="btn-save-audio" class="primary">Aplicar</button>
           <button id="btn-del-audio" class="danger">Eliminar</button>
+        </div>
+      </aside>
+    `;
+  }
+
+  if (selection.kind === "image") {
+    const selId = selection.id;
+    const img = (proj.image_track ?? []).find((i) => i.id === selId);
+    if (!img) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento.</p></aside>`;
+    return `
+      <aside class="inspector">
+        <div class="inspector-header"><h3>Imagen ${img.id} (${img.media_id})</h3>${closeBtn}</div>
+        <div class="field-row">
+          <div class="field"><label>Inicio (s)</label><input id="inp-i-start" type="number" step="0.1" min="0" value="${img.start}" /></div>
+          <div class="field"><label>Fin (s)</label><input id="inp-i-end" type="number" step="0.1" min="0.1" value="${img.end}" /></div>
+        </div>
+        <div class="field">
+          <label>Posición (zona segura)</label>
+          <select id="inp-i-pos">
+            <option value="center" ${img.position === "center" ? "selected" : ""}>Centro</option>
+            <option value="top_safe" ${img.position === "top_safe" ? "selected" : ""}>Superior segura</option>
+            <option value="bottom_safe" ${img.position === "bottom_safe" ? "selected" : ""}>Inferior segura</option>
+            <option value="top_left" ${img.position === "top_left" ? "selected" : ""}>Superior izq.</option>
+            <option value="top_right" ${img.position === "top_right" ? "selected" : ""}>Superior der.</option>
+            <option value="bottom_left" ${img.position === "bottom_left" ? "selected" : ""}>Inferior izq.</option>
+            <option value="bottom_right" ${img.position === "bottom_right" ? "selected" : ""}>Inferior der.</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Escala (${Math.round(img.scale * 100)}%)</label><input id="inp-i-scale" type="number" step="0.05" min="0.06" max="1" value="${img.scale}" /></div>
+          <div class="field"><label>Opacidad</label><input id="inp-i-opacity" type="number" step="0.05" min="0" max="1" value="${img.opacity}" /></div>
+        </div>
+        <div class="inspector-actions">
+          <button id="btn-save-image" class="primary">Aplicar</button>
+          <button id="btn-del-image" class="danger">Eliminar</button>
         </div>
       </aside>
     `;
@@ -516,15 +600,36 @@ function render(): void {
     })
     .join("");
 
-  // Carril Audio
+  // Carril Audio (voz/efectos) y Carril Música
+  const renderAudioItem = (a: (typeof proj.audio_track)[number], cls: string, icon: string) => {
+    const dur = a.loop ? Math.max(0.5, totalDur - a.start_at) : a.source_out - a.source_in;
+    const left = a.start_at * pxPerSecond;
+    const width = Math.max(24, dur * pxPerSecond);
+    const sel = selection.kind === "audio" && selection.id === a.id ? "selected" : "";
+    const loopTag = a.loop ? " ↻" : "";
+    return `<div class="track-item ${cls} ${sel}" data-kind="audio" data-id="${a.id}" style="left:${left}px;width:${width}px;">
+      <span>${icon} ${a.id} (${Math.round(a.volume * 100)}%)${loopTag}</span>
+    </div>`;
+  };
   const audioItems = proj.audio_track
-    .map((a) => {
-      const dur = a.source_out - a.source_in;
-      const left = a.start_at * pxPerSecond;
-      const width = Math.max(24, dur * pxPerSecond);
-      const sel = selection.kind === "audio" && selection.id === a.id ? "selected" : "";
-      return `<div class="track-item audio ${sel}" data-kind="audio" data-id="${a.id}" style="left:${left}px;width:${width}px;">
-        <span>♪ ${a.id} (${Math.round(a.volume * 100)}%)</span>
+    .filter((a) => (a.track ?? "audio") !== "music")
+    .map((a) => renderAudioItem(a, "audio", "♪"))
+    .join("");
+  const musicItems = proj.audio_track
+    .filter((a) => a.track === "music")
+    .map((a) => renderAudioItem(a, "music", "♫"))
+    .join("");
+
+  // Carril Imágenes superpuestas
+  const imageItems = (proj.image_track ?? [])
+    .map((img) => {
+      const left = img.start * pxPerSecond;
+      const width = Math.max(28, (img.end - img.start) * pxPerSecond);
+      const sel = selection.kind === "image" && selection.id === img.id ? "selected" : "";
+      const thumb = bridge.thumbnailUrl(img.media_id);
+      return `<div class="track-item image ${sel}" data-kind="image" data-id="${img.id}" style="left:${left}px;width:${width}px;">
+        <img src="${thumb}" alt="" onerror="this.style.display='none'" />
+        <span>IMG ${img.id}</span>
       </div>`;
     })
     .join("");
@@ -657,6 +762,8 @@ function render(): void {
           <div class="ruler" id="timeline-ruler" style="width:${trackWidth}px;">${rulerHtml}</div>
           <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Video</div>${videoItems}</div>
           <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Audio</div>${audioItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Música</div>${musicItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Imágenes</div>${imageItems}</div>
           <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Textos</div>${textItems}</div>
           <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Subtítulos</div>${subItems}</div>
         </div>
@@ -816,6 +923,8 @@ function bindEvents(): void {
     const audioId = selection.id;
     document.getElementById("btn-save-audio")?.addEventListener("click", () => {
       void bridge.updateAudio(audioId, {
+        track: (document.getElementById("inp-a-track") as HTMLSelectElement).value,
+        loop: (document.getElementById("inp-a-loop") as HTMLSelectElement).value === "true",
         start_at: Number((document.getElementById("inp-a-start") as HTMLInputElement).value),
         volume: Number((document.getElementById("inp-a-vol") as HTMLInputElement).value),
         muted: (document.getElementById("inp-a-muted") as HTMLSelectElement).value === "true",
@@ -826,6 +935,23 @@ function bindEvents(): void {
     document.getElementById("btn-del-audio")?.addEventListener("click", () => {
       selection = { kind: "none" };
       void bridge.removeAudio(audioId);
+    });
+  }
+
+  if (selection.kind === "image") {
+    const imageId = selection.id;
+    document.getElementById("btn-save-image")?.addEventListener("click", () => {
+      void bridge.updateImage(imageId, {
+        start: Number((document.getElementById("inp-i-start") as HTMLInputElement).value),
+        end: Number((document.getElementById("inp-i-end") as HTMLInputElement).value),
+        position: (document.getElementById("inp-i-pos") as HTMLSelectElement).value,
+        scale: Number((document.getElementById("inp-i-scale") as HTMLInputElement).value),
+        opacity: Number((document.getElementById("inp-i-opacity") as HTMLInputElement).value),
+      });
+    });
+    document.getElementById("btn-del-image")?.addEventListener("click", () => {
+      selection = { kind: "none" };
+      void bridge.removeImage(imageId);
     });
   }
 

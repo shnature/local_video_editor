@@ -25,7 +25,7 @@ export class EditorBridge {
     const inIframe = window.parent !== window;
     if (inIframe) {
       try {
-        const app = new App({ name: "videdit", version: "0.7.261226" }, {});
+        const app = new App({ name: "videdit", version: "0.8.261226" }, {});
         app.ontoolresult = (result: unknown) => {
           const r = result as { structuredContent?: EditorStatePayload };
           if (r?.structuredContent) {
@@ -261,6 +261,24 @@ export class EditorBridge {
       await this.mcpCall("remove_audio_clip", { audio_id: audioId });
     } else {
       const state = await this.restCall<EditorStatePayload>("DELETE", `/api/audio/${audioId}`);
+      this.onState(state);
+    }
+  }
+
+  async updateImage(imageId: string, patch: Record<string, unknown>): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("update_image_overlay", { image_id: imageId, ...patch });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("PATCH", `/api/images/${imageId}`, patch);
+      this.onState(state);
+    }
+  }
+
+  async removeImage(imageId: string): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("remove_image_overlay", { image_id: imageId });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("DELETE", `/api/images/${imageId}`);
       this.onState(state);
     }
   }

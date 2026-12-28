@@ -15,7 +15,9 @@ from videdit.models.presets import (
     DEFAULT_FONT,
     DEFAULT_IMAGE_DURATION,
     DEFAULT_TRANSITION_DURATION,
+    AudioTrackKind,
     FitMode,
+    ImagePosition,
     MediaType,
     ProjectPreset,
     SubtitleStylePreset,
@@ -24,6 +26,7 @@ from videdit.models.presets import (
 )
 from videdit.models.project import (
     AudioClip,
+    ImageOverlay,
     MediaAsset,
     Project,
     ProjectSettings,
@@ -578,6 +581,8 @@ def add_audio_clip(
     muted: bool = False,
     fade_in: float = 0.0,
     fade_out: float = 0.0,
+    track: AudioTrackKind = AudioTrackKind.AUDIO,
+    loop: bool = False,
 ) -> AudioClip:
     """Añade un clip a audio_track (música de fondo o narración) desde audio o video con audio."""
     asset = project.media.get(media_id)
@@ -610,11 +615,13 @@ def add_audio_clip(
         audio_clip = AudioClip(
             id=_next_id("a", existing_ids),
             media_id=media_id,
+            track=track,
             start_at=round(start_at, 6),
             source_in=round(source_in, 6),
             source_out=round(clip_out, 6),
             volume=volume,
             muted=muted,
+            loop=loop,
             fade_in=round(fade_in, 6),
             fade_out=round(fade_out, 6),
         )
@@ -635,6 +642,8 @@ def update_audio_clip(
     muted: bool | None = None,
     fade_in: float | None = None,
     fade_out: float | None = None,
+    track: AudioTrackKind | None = None,
+    loop: bool | None = None,
 ) -> AudioClip:
     """Actualiza un clip existente en audio_track."""
     idx = _find_audio_index(project, audio_id)
@@ -654,11 +663,13 @@ def update_audio_clip(
         updated = AudioClip(
             id=current.id,
             media_id=current.media_id,
+            track=current.track if track is None else track,
             start_at=round(current.start_at if start_at is None else start_at, 6),
             source_in=round(current.source_in if source_in is None else source_in, 6),
             source_out=round(new_out, 6),
             volume=current.volume if volume is None else volume,
             muted=current.muted if muted is None else muted,
+            loop=current.loop if loop is None else loop,
             fade_in=round(current.fade_in if fade_in is None else fade_in, 6),
             fade_out=round(current.fade_out if fade_out is None else fade_out, 6),
         )
@@ -673,6 +684,102 @@ def remove_audio_clip(project: Project, audio_id: str) -> AudioClip:
     """Elimina un clip de audio_track sin alterar media ni archivos en disco."""
     idx = _find_audio_index(project, audio_id)
     return project.audio_track.pop(idx)
+
+
+# --- Imágenes superpuestas (image_track) ---
+
+
+def _find_image_overlay_index(project: Project, image_id: str) -> int:
+    for idx, item in enumerate(project.image_track):
+        if item.id == image_id:
+            return idx
+    raise TimelineError(f"No existe ninguna imagen superpuesta con id '{image_id}'.")
+
+
+def add_image_overlay(
+    project: Project,
+    media_id: str,
+    start: float,
+    end: float,
+    position: ImagePosition = ImagePosition.CENTER,
+    x: float | None = None,
+    y: float | None = None,
+    scale: float = 0.35,
+    opacity: float = 1.0,
+) -> ImageOverlay:
+    """Añade una imagen superpuesta (PNG/JPG/WebP) a image_track."""
+    asset = project.media.get(media_id)
+    if asset is None:
+        raise TimelineError(f"No existe ningún recurso multimedia con id '{media_id}'.")
+    if asset.type != MediaType.IMAGE:
+        raise TimelineError(
+            f"El recurso '{media_id}' es de tipo '{asset.type.value}'; image_track solo admite imágenes."
+        )
+
+    existing_ids = {item.id for item in project.image_track}
+    try:
+        overlay = ImageOverlay(
+            id=_next_id("img", existing_ids),
+            media_id=media_id,
+            start=round(start, 6),
+            end=round(end, 6),
+            position=position,
+            x=x,
+            y=y,
+            scale=scale,
+            opacity=opacity,
+        )
+    except ValidationError as exc:
+        raise TimelineError(str(exc)) from exc
+
+    project.image_track.append(overlay)
+    return overlay
+
+
+def update_image_overlay(
+    project: Project,
+    image_id: str,
+    start: float | None = None,
+    end: float | None = None,
+    position: ImagePosition | None = None,
+    x: float | None = None,
+    y: float | None = None,
+    scale: float | None = None,
+    opacity: float | None = None,
+) -> ImageOverlay:
+    """Actualiza una imagen superpuesta existente en image_track."""
+    idx = _find_image_overlay_index(project, image_id)
+    current = project.image_track[idx]
+    new_pos = current.position if position is None else position
+    new_x = current.x if x is None else x
+    new_y = current.y if y is None else y
+    if position is not None and position != ImagePosition.CUSTOM and x is None and y is None:
+        new_x = None
+        new_y = None
+
+    try:
+        updated = ImageOverlay(
+            id=current.id,
+            media_id=current.media_id,
+            start=round(current.start if start is None else start, 6),
+            end=round(current.end if end is None else end, 6),
+            position=new_pos,
+            x=new_x,
+            y=new_y,
+            scale=current.scale if scale is None else scale,
+            opacity=current.opacity if opacity is None else opacity,
+        )
+    except ValidationError as exc:
+        raise TimelineError(str(exc)) from exc
+
+    project.image_track[idx] = updated
+    return updated
+
+
+def remove_image_overlay(project: Project, image_id: str) -> ImageOverlay:
+    """Elimina una imagen superpuesta de image_track sin borrar el archivo original."""
+    idx = _find_image_overlay_index(project, image_id)
+    return project.image_track.pop(idx)
 
 
 # --- Textos en pantalla (text_track) ---
@@ -933,6 +1040,8 @@ def get_project_summary(project: Project) -> dict[str, Any]:
         "media_count": len(project.media),
         "clip_count": len(slots),
         "audio_clip_count": len(project.audio_track),
+        "music_clip_count": sum(1 for a in project.audio_track if a.track == AudioTrackKind.MUSIC),
+        "image_overlay_count": len(project.image_track),
         "text_count": len(project.text_track),
         "subtitle_count": len(project.subtitles.items),
         "subtitle_style": project.subtitles.style_preset.value,

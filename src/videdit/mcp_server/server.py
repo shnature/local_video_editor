@@ -8,6 +8,7 @@ from mcp.server.mcpserver import MCPServer
 from videdit.core.editor import (
     add_audio_clip as core_add_audio_clip,
     add_clip as core_add_clip,
+    add_image_overlay as core_add_image_overlay,
     add_subtitle as core_add_subtitle,
     add_text as core_add_text,
     export_srt as core_export_srt,
@@ -18,6 +19,7 @@ from videdit.core.editor import (
     remove_audio_clip as core_remove_audio_clip,
     remove_clip as core_remove_clip,
     remove_clip_silences as core_remove_clip_silences,
+    remove_image_overlay as core_remove_image_overlay,
     remove_subtitle as core_remove_subtitle,
     remove_text as core_remove_text,
     remove_transition as core_remove_transition,
@@ -29,6 +31,7 @@ from videdit.core.editor import (
     trim_clip as core_trim_clip,
     update_audio_clip as core_update_audio_clip,
     update_clip as core_update_clip,
+    update_image_overlay as core_update_image_overlay,
     update_subtitle as core_update_subtitle,
     update_text as core_update_text,
 )
@@ -52,7 +55,9 @@ from videdit.server.runner import LocalMediaServer
 from videdit.models.presets import (
     DEFAULT_FONT,
     DEFAULT_TRANSITION_DURATION,
+    AudioTrackKind,
     FitMode,
+    ImagePosition,
     ProjectPreset,
     RenderQuality,
     SubtitleStylePreset,
@@ -402,20 +407,25 @@ def create_mcp_server(
         muted: bool = False,
         fade_in: float = 0.0,
         fade_out: float = 0.0,
+        track: str = AudioTrackKind.AUDIO.value,
+        loop: bool = False,
         project_path: str | None = None,
     ) -> dict[str, Any]:
-        """Añade música de fondo o narración a audio_track."""
+        """Añade narración/efectos (track='audio') o música de fondo (track='music', opcional loop=True) a audio_track."""
         try:
+            track_enum = _parse_enum(AudioTrackKind, track, "track")
             ac, warnings, path, _ = sess.mutate(
                 project_path,
                 lambda proj, _p, _w: core_add_audio_clip(
                     proj,
                     media_id=media_id,
+                    track=track_enum,
                     start_at=start_at,
                     source_in=source_in,
                     source_out=source_out,
                     volume=volume,
                     muted=muted,
+                    loop=loop,
                     fade_in=fade_in,
                     fade_out=fade_out,
                 ),
@@ -434,20 +444,25 @@ def create_mcp_server(
         muted: bool | None = None,
         fade_in: float | None = None,
         fade_out: float | None = None,
+        track: str | None = None,
+        loop: bool | None = None,
         project_path: str | None = None,
     ) -> dict[str, Any]:
-        """Actualiza un clip existente en audio_track."""
+        """Actualiza un clip existente en audio_track (incluyendo track='audio'|'music' y loop)."""
         try:
+            track_enum = _parse_enum(AudioTrackKind, track, "track") if track is not None else None
             ac, warnings, path, _ = sess.mutate(
                 project_path,
                 lambda proj, _p, _w: core_update_audio_clip(
                     proj,
                     audio_id,
+                    track=track_enum,
                     start_at=start_at,
                     source_in=source_in,
                     source_out=source_out,
                     volume=volume,
                     muted=muted,
+                    loop=loop,
                     fade_in=fade_in,
                     fade_out=fade_out,
                 ),
@@ -470,13 +485,106 @@ def create_mcp_server(
 
     @mcp.tool()
     def list_audio_clips(project_path: str | None = None) -> dict[str, Any]:
-        """Lista los clips configurados en audio_track."""
+        """Lista los clips configurados en audio_track (audio y música)."""
         try:
             path, proj = sess.resolve(project_path)
             return _ok(
                 project_path=path,
                 include_summary=False,
                 audio_track=[a.model_dump(mode="json") for a in proj.audio_track],
+            )
+        except VidEditError as exc:
+            return _err(exc)
+
+    # --- Imágenes superpuestas (image_track) ---
+
+    @mcp.tool()
+    def add_image_overlay(
+        media_id: str,
+        start: float,
+        end: float,
+        position: str = ImagePosition.CENTER.value,
+        x: float | None = None,
+        y: float | None = None,
+        scale: float = 0.35,
+        opacity: float = 1.0,
+        project_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Superpone una imagen (PNG/JPG/WebP) encima del video en [start, end] respetando zonas seguras."""
+        try:
+            pos_enum = _parse_enum(ImagePosition, position, "position")
+            ov, warnings, path, _ = sess.mutate(
+                project_path,
+                lambda proj, _p, _w: core_add_image_overlay(
+                    proj,
+                    media_id=media_id,
+                    start=start,
+                    end=end,
+                    position=pos_enum,
+                    x=x,
+                    y=y,
+                    scale=scale,
+                    opacity=opacity,
+                ),
+            )
+            return _ok(project_path=path, warnings=warnings, image_overlay=ov.model_dump(mode="json"))
+        except VidEditError as exc:
+            return _err(exc)
+
+    @mcp.tool()
+    def update_image_overlay(
+        image_id: str,
+        start: float | None = None,
+        end: float | None = None,
+        position: str | None = None,
+        x: float | None = None,
+        y: float | None = None,
+        scale: float | None = None,
+        opacity: float | None = None,
+        project_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Actualiza una imagen superpuesta existente en image_track."""
+        try:
+            pos_enum = _parse_enum(ImagePosition, position, "position") if position is not None else None
+            ov, warnings, path, _ = sess.mutate(
+                project_path,
+                lambda proj, _p, _w: core_update_image_overlay(
+                    proj,
+                    image_id,
+                    start=start,
+                    end=end,
+                    position=pos_enum,
+                    x=x,
+                    y=y,
+                    scale=scale,
+                    opacity=opacity,
+                ),
+            )
+            return _ok(project_path=path, warnings=warnings, image_overlay=ov.model_dump(mode="json"))
+        except VidEditError as exc:
+            return _err(exc)
+
+    @mcp.tool()
+    def remove_image_overlay(image_id: str, project_path: str | None = None) -> dict[str, Any]:
+        """Elimina una imagen superpuesta de image_track."""
+        try:
+            removed, warnings, path, _ = sess.mutate(
+                project_path,
+                lambda proj, _p, _w: core_remove_image_overlay(proj, image_id),
+            )
+            return _ok(project_path=path, warnings=warnings, removed=removed.model_dump(mode="json"))
+        except VidEditError as exc:
+            return _err(exc)
+
+    @mcp.tool()
+    def list_image_overlays(project_path: str | None = None) -> dict[str, Any]:
+        """Lista las imágenes superpuestas configuradas en image_track."""
+        try:
+            path, proj = sess.resolve(project_path)
+            return _ok(
+                project_path=path,
+                include_summary=False,
+                image_track=[img.model_dump(mode="json") for img in proj.image_track],
             )
         except VidEditError as exc:
             return _err(exc)

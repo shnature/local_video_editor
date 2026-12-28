@@ -111,3 +111,36 @@ describe("AudioTrackPool", () => {
     assert.equal(created[0].paused, true);
   });
 });
+
+it("computeAudioClipState supports loop=true wrapping localTime until totalDuration", () => {
+  const music: AudioClip = {
+    id: "a_music",
+    media_id: "m_music",
+    track: "music",
+    start_at: 2.0,
+    source_in: 1.0,
+    source_out: 4.0, // 3s loop
+    volume: 0.2,
+    muted: false,
+    loop: true,
+    fade_in: 1.0,
+    fade_out: 1.0,
+  };
+
+  // En t=6.5 -> elapsed=4.5s -> 4.5 % 3 = 1.5 -> localTime = 1.0 + 1.5 = 2.5
+  const mid = computeAudioClipState(music, 6.5, true, 12.0);
+  assert.equal(mid.active, true);
+  assert.equal(mid.shouldPlay, true);
+  assert.ok(Math.abs(mid.localTime - 2.5) < 1e-6);
+  assert.ok(Math.abs(mid.volume - 0.2) < 1e-6);
+
+  // Fade out al final del timeline (t=11.5 -> remaining=0.5s -> 50% de 0.2 = 0.1)
+  const out = computeAudioClipState(music, 11.5, true, 12.0);
+  assert.equal(out.active, true);
+  assert.ok(Math.abs(out.volume - 0.1) < 1e-6);
+
+  // Al terminar el timeline (t=12.0) se detiene
+  const ended = computeAudioClipState(music, 12.0, true, 12.0);
+  assert.equal(ended.active, false);
+  assert.equal(ended.shouldPlay, false);
+});

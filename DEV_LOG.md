@@ -424,3 +424,28 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `.venv\Scripts\pytest.exe -v` → **36 passed in 13.67s, 0 warnings**.
 - Verificación real en Chromium headless (`380×750`, `480×750`, `600×750`, `1280×750`, 9:16 y 16:9, timeline de 40 s con `trackWidth = 3720 px`) → **8/8 OK**, capturas visuales `480×750` verificadas.
 - `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
+
+
+---
+
+## 2026-12-26 — Spec 008: Carril independiente de Música (`loop`) y Pista de Imágenes superpuestas (`v0.8.261226`)
+
+### Archivos creados
+- `specs/008_music_track_and_images/{spec.md,PLAN.md,VALIDATION.md}` — Documentación SDD completa.
+- `tests/test_phase8_music_and_images.py` — Pruebas de modelo, CRUD, retrocompatibilidad, MCP, REST, MIME `.webp`, render MP4 real con música en bucle e imagen PNG transparente y `render_preview_frame`.
+
+### Archivos modificados
+- `src/videdit/models/presets.py`, `src/videdit/models/project.py` — Añadidos `AudioTrackKind` (`audio`/`music`), `ImagePosition`, `AudioClip.track`, `AudioClip.loop`, `ImageOverlay` y `Project.image_track`.
+- `src/videdit/core/editor.py` — Parámetros `track`/`loop` en `add/update_audio_clip`, CRUD `add/update/remove_image_overlay` y contadores en `get_project_summary`.
+- `src/videdit/media/compiler.py` — Composición de `image_track` con `scale`, `format=rgba`, `colorchannelmixer` y `overlay` en zonas seguras antes de ASS; soporte de `AudioClip.loop` vía `aloop=loop=-1`.
+- `src/videdit/server/streaming.py`, `src/videdit/server/app.py` — Fallback MIME `.webp`, endpoints REST `/api/images` y campos `track`/`loop` en `/api/audio`.
+- `src/videdit/mcp_server/server.py`, `src/videdit/cli.py`, `antigravity-plugin/skills/video-editor/SKILL.md` — 4 herramientas MCP (`add/update/remove/list_image_overlays`), `track`/`loop` en `add/update_audio_clip` y subcomando CLI `videdit image`.
+- `ui/src/{types.ts,audio_sync.ts,audio_sync.test.ts,bridge.ts,styles.css,main.ts}`, `src/videdit/ui_dist/index.html` — Timeline de 6 carriles (**Video**, **Audio**, **Música**, **Imágenes**, **Textos**, **Subtítulos**), soporte `loop` en `AudioTrackPool`, vista previa en vivo de `image_track` e inspector de Imágenes/Música (`505.37 kB`).
+- `pyproject.toml`, `src/videdit/__init__.py`, `ui/package.json`, `MEMORY.md` — Versión `0.8.261226` y memoria actualizada.
+
+### Verificación
+- `cd ui && npm test` → **7 passed, 0 failed**.
+- `cd ui && npm run build` → compilado `src/videdit/ui_dist/index.html` (`505.37 kB`, 0 errores TS).
+- `.venv\Scripts\pytest.exe -v` → **39 passed in 18.97s, 0 warnings**.
+- `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
+- Pendiente aprobación del usuario para commit/push en rama y merge a `main`.

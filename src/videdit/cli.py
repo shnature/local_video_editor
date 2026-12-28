@@ -7,6 +7,7 @@ import sys
 from videdit.core.editor import (
     add_audio_clip,
     add_clip,
+    add_image_overlay,
     add_subtitle,
     add_text,
     create_project,
@@ -18,6 +19,7 @@ from videdit.core.editor import (
     remove_audio_clip,
     remove_clip,
     remove_clip_silences,
+    remove_image_overlay,
     remove_subtitle,
     remove_text,
     remove_transition,
@@ -28,6 +30,7 @@ from videdit.core.editor import (
     trim_clip,
     update_audio_clip,
     update_clip,
+    update_image_overlay,
     update_subtitle,
     update_text,
 )
@@ -49,7 +52,9 @@ from videdit.media.transcribe import generate_auto_subtitles
 from videdit.models.presets import (
     DEFAULT_FONT,
     DEFAULT_TRANSITION_DURATION,
+    AudioTrackKind,
     FitMode,
+    ImagePosition,
     ProjectPreset,
     RenderQuality,
     SubtitleStylePreset,
@@ -204,6 +209,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_audio_add.add_argument("--fade-in", type=float, default=0.0, help="Fade in en segundos.")
     p_audio_add.add_argument("--fade-out", type=float, default=0.0, help="Fade out en segundos.")
     p_audio_add.add_argument("--muted", action="store_true", help="Silenciar este clip de audio.")
+    p_audio_add.add_argument(
+        "--track",
+        choices=[t.value for t in AudioTrackKind],
+        default=AudioTrackKind.AUDIO.value,
+        help="Carril de audio: 'audio' (voz/efectos) o 'music' (música de fondo).",
+    )
+    p_audio_add.add_argument("--loop", action="store_true", help="Repetir en bucle hasta el final del video.")
 
     p_audio_upd = sub_audio.add_parser("update", help="Actualiza un clip de audio_track.")
     p_audio_upd.add_argument("project", type=Path, help="Ruta del archivo project.json.")
@@ -214,9 +226,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_audio_upd.add_argument("--volume", type=float, default=None, help="Nuevo volumen.")
     p_audio_upd.add_argument("--fade-in", type=float, default=None, help="Nuevo fade in (s).")
     p_audio_upd.add_argument("--fade-out", type=float, default=None, help="Nuevo fade out (s).")
+    p_audio_upd.add_argument("--track", choices=[t.value for t in AudioTrackKind], default=None, help="Cambiar carril (audio/music).")
     amute = p_audio_upd.add_mutually_exclusive_group()
     amute.add_argument("--muted", action="store_true", help="Silenciar.")
     amute.add_argument("--unmuted", action="store_true", help="Activar audio.")
+    aloop = p_audio_upd.add_mutually_exclusive_group()
+    aloop.add_argument("--loop", action="store_true", help="Activar repetición en bucle.")
+    aloop.add_argument("--no-loop", action="store_true", help="Desactivar repetición en bucle.")
 
     p_audio_rm = sub_audio.add_parser("remove", help="Elimina un clip de audio_track.")
     p_audio_rm.add_argument("project", type=Path, help="Ruta del archivo project.json.")
@@ -224,6 +240,44 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_audio_list = sub_audio.add_parser("list", help="Lista los clips en audio_track.")
     p_audio_list.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+
+    # image (overlays)
+    p_img = sub.add_parser("image", help="Gestiona imágenes superpuestas sobre el video (image_track).")
+    sub_img = p_img.add_subparsers(dest="image_command", required=True)
+
+    p_img_add = sub_img.add_parser("add", help="Añade una imagen superpuesta a image_track.")
+    p_img_add.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_img_add.add_argument("media_id", type=str, help="ID del recurso de imagen importado.")
+    p_img_add.add_argument("--start", type=float, required=True, help="Segundo de aparición.")
+    p_img_add.add_argument("--end", type=float, required=True, help="Segundo de desaparición.")
+    p_img_add.add_argument(
+        "--position",
+        choices=[p.value for p in ImagePosition],
+        default=ImagePosition.CENTER.value,
+        help="Posición en zona segura (por defecto: center).",
+    )
+    p_img_add.add_argument("--x", type=float, default=None, help="Coordenada X relativa (0.0 a 1.0).")
+    p_img_add.add_argument("--y", type=float, default=None, help="Coordenada Y relativa (0.0 a 1.0).")
+    p_img_add.add_argument("--scale", type=float, default=0.35, help="Ancho relativo (0.06 a 1.0, defecto: 0.35).")
+    p_img_add.add_argument("--opacity", type=float, default=1.0, help="Opacidad (0.0 a 1.0, defecto: 1.0).")
+
+    p_img_upd = sub_img.add_parser("update", help="Actualiza una imagen superpuesta.")
+    p_img_upd.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_img_upd.add_argument("image_id", type=str, help="ID de la imagen (p. ej. img1).")
+    p_img_upd.add_argument("--start", type=float, default=None, help="Nuevo inicio.")
+    p_img_upd.add_argument("--end", type=float, default=None, help="Nuevo fin.")
+    p_img_upd.add_argument("--position", choices=[p.value for p in ImagePosition], default=None, help="Nueva posición.")
+    p_img_upd.add_argument("--x", type=float, default=None, help="Nueva X relativa.")
+    p_img_upd.add_argument("--y", type=float, default=None, help="Nueva Y relativa.")
+    p_img_upd.add_argument("--scale", type=float, default=None, help="Nueva escala.")
+    p_img_upd.add_argument("--opacity", type=float, default=None, help="Nueva opacidad.")
+
+    p_img_rm = sub_img.add_parser("remove", help="Elimina una imagen superpuesta de image_track.")
+    p_img_rm.add_argument("project", type=Path, help="Ruta del archivo project.json.")
+    p_img_rm.add_argument("image_id", type=str, help="ID de la imagen.")
+
+    p_img_list = sub_img.add_parser("list", help="Lista las imágenes superpuestas en image_track.")
+    p_img_list.add_argument("project", type=Path, help="Ruta del archivo project.json.")
 
     # text
     p_text = sub.add_parser("text", help="Gestiona overlays de texto en pantalla (text_track).")
@@ -589,35 +643,43 @@ def _dispatch(args: argparse.Namespace) -> None:
             ac = add_audio_clip(
                 project,
                 args.media_id,
+                track=AudioTrackKind(args.track),
                 start_at=args.start_at,
                 source_in=args.source_in,
                 source_out=args.source_out,
                 volume=args.volume,
                 muted=args.muted,
+                loop=args.loop,
                 fade_in=args.fade_in,
                 fade_out=args.fade_out,
             )
             save_project(project, args.project)
             print(
-                f"Audio '{ac.id}' añadido ({ac.media_id}, inicio={ac.start_at:.2f}s, "
-                f"dur={ac.duration:.2f}s, vol={ac.volume})."
+                f"Audio '{ac.id}' añadido ({ac.media_id}, carril={ac.track.value}, loop={ac.loop}, "
+                f"inicio={ac.start_at:.2f}s, dur={ac.duration:.2f}s, vol={ac.volume})."
             )
             return
         if args.audio_command == "update":
             muted_val = True if args.muted else (False if args.unmuted else None)
+            loop_val = True if args.loop else (False if args.no_loop else None)
             ac = update_audio_clip(
                 project,
                 args.audio_id,
+                track=AudioTrackKind(args.track) if args.track else None,
                 start_at=args.start_at,
                 source_in=args.source_in,
                 source_out=args.source_out,
                 volume=args.volume,
                 muted=muted_val,
+                loop=loop_val,
                 fade_in=args.fade_in,
                 fade_out=args.fade_out,
             )
             save_project(project, args.project)
-            print(f"Audio '{ac.id}' actualizado (inicio={ac.start_at:.2f}s, vol={ac.volume}, silenciado={ac.muted}).")
+            print(
+                f"Audio '{ac.id}' actualizado (carril={ac.track.value}, loop={ac.loop}, "
+                f"inicio={ac.start_at:.2f}s, vol={ac.volume}, silenciado={ac.muted})."
+            )
             return
         if args.audio_command == "remove":
             removed = remove_audio_clip(project, args.audio_id)
@@ -630,9 +692,61 @@ def _dispatch(args: argparse.Namespace) -> None:
                 return
             for ac in project.audio_track:
                 mute_tag = " [silenciado]" if ac.muted else ""
+                loop_tag = " [loop]" if ac.loop else ""
                 print(
-                    f"  {ac.id} ({ac.media_id}): inicio={ac.start_at:.2f}s, "
-                    f"origen={ac.source_in:.2f}s–{ac.source_out:.2f}s, vol={ac.volume}{mute_tag}"
+                    f"  {ac.id} ({ac.media_id}) [{ac.track.value}]: inicio={ac.start_at:.2f}s, "
+                    f"origen={ac.source_in:.2f}s–{ac.source_out:.2f}s, vol={ac.volume}{loop_tag}{mute_tag}"
+                )
+            return
+
+    if args.command == "image":
+        project = load_project(args.project)
+        if args.image_command == "add":
+            ov = add_image_overlay(
+                project,
+                media_id=args.media_id,
+                start=args.start,
+                end=args.end,
+                position=ImagePosition(args.position),
+                x=args.x,
+                y=args.y,
+                scale=args.scale,
+                opacity=args.opacity,
+            )
+            save_project(project, args.project)
+            print(
+                f"Imagen '{ov.id}' añadida ({ov.media_id}, {ov.start:.2f}s–{ov.end:.2f}s, "
+                f"pos={ov.position.value}, escala={ov.scale})."
+            )
+            return
+        if args.image_command == "update":
+            ov = update_image_overlay(
+                project,
+                args.image_id,
+                start=args.start,
+                end=args.end,
+                position=ImagePosition(args.position) if args.position else None,
+                x=args.x,
+                y=args.y,
+                scale=args.scale,
+                opacity=args.opacity,
+            )
+            save_project(project, args.project)
+            print(f"Imagen '{ov.id}' actualizada ({ov.start:.2f}s–{ov.end:.2f}s, pos={ov.position.value}).")
+            return
+        if args.image_command == "remove":
+            removed = remove_image_overlay(project, args.image_id)
+            save_project(project, args.project)
+            print(f"Imagen '{removed.id}' eliminada de image_track.")
+            return
+        if args.image_command == "list":
+            if not project.image_track:
+                print("El proyecto no tiene imágenes superpuestas en image_track.")
+                return
+            for ov in project.image_track:
+                print(
+                    f"  {ov.id} ({ov.media_id}): {ov.start:.2f}s–{ov.end:.2f}s "
+                    f"[{ov.position.value}, escala={ov.scale}, opacidad={ov.opacity}]"
                 )
             return
 
