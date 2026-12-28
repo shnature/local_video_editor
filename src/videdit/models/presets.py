@@ -105,6 +105,9 @@ SUPPORTED_EXTENSIONS: dict[str, MediaType] = {
     ".mp3": MediaType.AUDIO,
     ".wav": MediaType.AUDIO,
     ".m4a": MediaType.AUDIO,
+    ".aac": MediaType.AUDIO,
+    ".ogg": MediaType.AUDIO,
+    ".flac": MediaType.AUDIO,
 }
 
 ALLOWED_FPS: tuple[int, ...] = (30, 60)

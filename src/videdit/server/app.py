@@ -18,6 +18,9 @@ from videdit.core.editor import (
     add_text,
     export_srt,
     get_project_summary,
+    import_media,
+    import_srt,
+    import_srt_content,
     move_clip,
     remove_audio_clip,
     remove_clip,
@@ -39,7 +42,7 @@ from videdit.core.editor import (
 from videdit.core.history import ProjectSession
 from videdit.core.srt import format_srt
 from videdit.core.storage import load_project, resolve_media_path
-from videdit.exceptions import VidEditError
+from videdit.exceptions import TimelineError, VidEditError
 from videdit.mcp_server.jobs import RenderJobManager
 from videdit.media.fonts import list_available_fonts
 from videdit.models.presets import (
@@ -48,12 +51,14 @@ from videdit.models.presets import (
     AudioTrackKind,
     FitMode,
     ImagePosition,
+    MediaType,
     ProjectPreset,
     RenderQuality,
     SubtitleStylePreset,
     TextPosition,
     TransitionType,
 )
+from videdit.server.file_picker import pick_local_file
 from videdit.server.streaming import build_range_response
 from videdit.server.thumbnails import ThumbnailCache
 
@@ -213,6 +218,25 @@ class ExportSrtPayload(BaseModel):
     output_path: str
 
 
+class PickFilePayload(BaseModel):
+    kind: str = "any"
+
+
+class ImportMediaPayload(BaseModel):
+    file_path: str
+    target: str = "library"  # "library" | "video" | "audio" | "music" | "image"
+    start_at: float = 0.0
+    duration: float = 3.0
+    volume: float | None = None
+    loop: bool = False
+
+
+class ImportSrtPayload(BaseModel):
+    file_path: str | None = None
+    content: str | None = None
+    append: bool = False
+
+
 class _WebSocketHub:
     def __init__(self) -> None:
         self._clients: set[WebSocket] = set()
@@ -324,6 +348,82 @@ def create_web_app(
 
     def _handle_error(exc: VidEditError) -> HTTPException:
         return HTTPException(status_code=400, detail=str(exc))
+
+    def _add_media_to_target(
+        proj,
+        media_id: str,
+        asset,
+        target: str,
+        start_at: float,
+        duration: float,
+        volume: float | None,
+        loop: bool,
+        warnings_out: list[str],
+    ) -> None:
+        norm_target = (target or "library").strip().lower()
+        if norm_target == "library":
+            return
+        if norm_target == "video":
+            if asset.type == MediaType.AUDIO:
+                raise TimelineError(
+                    "Un archivo de audio no puede añadirse a la pista de Video. Elige Audio o Música."
+                )
+            add_clip(
+                proj,
+                media_id=media_id,
+                duration=duration if asset.type == MediaType.IMAGE else None,
+                warnings_out=warnings_out,
+            )
+            return
+        if norm_target in ("audio", "music"):
+            if asset.type != MediaType.AUDIO:
+                raise TimelineError(
+                    "Solo archivos de audio (.mp3, .wav, .m4a, .aac, .ogg, .flac) pueden añadirse a Audio o Música."
+                )
+            track_kind = AudioTrackKind.MUSIC if norm_target == "music" else AudioTrackKind.AUDIO
+            eff_vol = volume if volume is not None else (0.2 if track_kind == AudioTrackKind.MUSIC else 1.0)
+            add_audio_clip(
+                proj,
+                media_id=media_id,
+                track=track_kind,
+                start_at=max(0.0, start_at),
+                volume=eff_vol,
+                loop=loop,
+            )
+            return
+        if norm_target == "image":
+            if asset.type != MediaType.IMAGE:
+                raise TimelineError(
+                    "Solo archivos de imagen (.png, .jpg, .webp) pueden añadirse a la pista de Imágenes."
+                )
+            start_s = max(0.0, start_at)
+            dur_s = max(0.2, duration)
+            add_image_overlay(
+                proj,
+                media_id=media_id,
+                start=start_s,
+                end=round(start_s + dur_s, 3),
+            )
+            return
+        raise TimelineError(f"Destino de importación no soportado: '{target}'.")
+
+    def _allocate_upload_path(project_path: Path, raw_filename: str) -> Path:
+        safe_name = Path(raw_filename or "archivo").name.strip()
+        if not safe_name or safe_name in (".", ".."):
+            safe_name = "archivo"
+        upload_dir = project_path.resolve().parent / "imported_media"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        candidate = upload_dir / safe_name
+        if not candidate.exists():
+            return candidate
+        stem = candidate.stem
+        suffix = candidate.suffix
+        counter = 1
+        while True:
+            alt = upload_dir / f"{stem}_{counter}{suffix}"
+            if not alt.exists():
+                return alt
+            counter += 1
 
     # --- UI HTML ---
 
@@ -762,6 +862,118 @@ def create_web_app(
             }
         except VidEditError as exc:
             raise _handle_error(exc) from exc
+
+    @app.post("/api/subtitles/import")
+    async def api_import_srt(body: ImportSrtPayload) -> dict[str, Any]:
+        if not body.file_path and body.content is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Debes proporcionar una ruta local (.srt) o el contenido del archivo de subtítulos.",
+            )
+        try:
+            def _op(proj, _p, _w):
+                if body.content is not None:
+                    return import_srt_content(proj, body.content, append=body.append)
+                return import_srt(proj, Path(body.file_path or ""), append=body.append)
+
+            imported, warnings, _, _ = session.mutate(None, _op)
+            payload = await _notify_change(warnings)
+            payload["imported_count"] = len(imported)
+            return payload
+        except VidEditError as exc:
+            raise _handle_error(exc) from exc
+
+    # --- Importación manual de medios y selector nativo ---
+
+    @app.post("/api/system/pick-file")
+    async def api_pick_file(body: PickFilePayload) -> dict[str, Any]:
+        try:
+            chosen = await asyncio.to_thread(pick_local_file, body.kind)
+            return {"ok": True, "cancelled": chosen is None, "path": chosen}
+        except VidEditError as exc:
+            raise _handle_error(exc) from exc
+
+    @app.post("/api/media/import")
+    async def api_import_media_by_path(body: ImportMediaPayload) -> dict[str, Any]:
+        if not body.file_path.strip():
+            raise HTTPException(status_code=400, detail="La ruta del archivo no puede estar vacía.")
+        try:
+            def _op(proj, proj_path, w):
+                media_id, asset, created = import_media(proj, proj_path, Path(body.file_path.strip()))
+                _add_media_to_target(
+                    proj,
+                    media_id=media_id,
+                    asset=asset,
+                    target=body.target,
+                    start_at=body.start_at,
+                    duration=body.duration,
+                    volume=body.volume,
+                    loop=body.loop,
+                    warnings_out=w,
+                )
+                return media_id, created
+
+            (media_id, created), warnings, _, _ = session.mutate(None, _op)
+            payload = await _notify_change(warnings)
+            payload["media_id"] = media_id
+            payload["created"] = created
+            return payload
+        except VidEditError as exc:
+            raise _handle_error(exc) from exc
+
+    @app.post("/api/media/upload")
+    async def api_upload_media(
+        request: Request,
+        filename: str,
+        target: str = "library",
+        start_at: float = 0.0,
+        duration: float = 3.0,
+        volume: float | None = None,
+        loop: bool = False,
+    ) -> dict[str, Any]:
+        if session.project is None or session.project_path is None:
+            raise HTTPException(status_code=404, detail="No hay ningún proyecto abierto.")
+        dest_path = _allocate_upload_path(session.project_path, filename)
+        total_bytes = 0
+        try:
+            with dest_path.open("wb") as handle:
+                async for chunk in request.stream():
+                    if chunk:
+                        handle.write(chunk)
+                        total_bytes += len(chunk)
+            if total_bytes == 0:
+                dest_path.unlink(missing_ok=True)
+                raise HTTPException(status_code=400, detail="El archivo subido está vacío.")
+
+            def _op(proj, proj_path, w):
+                media_id, asset, created = import_media(proj, proj_path, dest_path)
+                _add_media_to_target(
+                    proj,
+                    media_id=media_id,
+                    asset=asset,
+                    target=target,
+                    start_at=start_at,
+                    duration=duration,
+                    volume=volume,
+                    loop=loop,
+                    warnings_out=w,
+                )
+                return media_id, created
+
+            (media_id, created), warnings, _, _ = session.mutate(None, _op)
+            payload = await _notify_change(warnings)
+            payload["media_id"] = media_id
+            payload["created"] = created
+            return payload
+        except HTTPException:
+            dest_path.unlink(missing_ok=True)
+            raise
+        except VidEditError as exc:
+            dest_path.unlink(missing_ok=True)
+            raise _handle_error(exc) from exc
+        except Exception as exc:
+            dest_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=f"Error al subir archivo: {exc}") from exc
 
     # --- Render ---
 
