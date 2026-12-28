@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
 from videdit.core.editor import (
@@ -16,6 +16,7 @@ from videdit.core.editor import (
     add_image_overlay,
     add_subtitle,
     add_text,
+    export_srt,
     get_project_summary,
     move_clip,
     remove_audio_clip,
@@ -36,6 +37,7 @@ from videdit.core.editor import (
     update_text,
 )
 from videdit.core.history import ProjectSession
+from videdit.core.srt import format_srt
 from videdit.core.storage import load_project, resolve_media_path
 from videdit.exceptions import VidEditError
 from videdit.mcp_server.jobs import RenderJobManager
@@ -205,6 +207,10 @@ class SubtitleStylePayload(BaseModel):
 class RenderPayload(BaseModel):
     output_path: str
     quality: RenderQuality = RenderQuality.STANDARD
+
+
+class ExportSrtPayload(BaseModel):
+    output_path: str
 
 
 class _WebSocketHub:
@@ -717,6 +723,46 @@ def create_web_app(
         except VidEditError as exc:
             raise _handle_error(exc) from exc
 
+    @app.get("/api/subtitles/export.srt")
+    def api_download_srt() -> Response:
+        if session.project is None:
+            raise HTTPException(status_code=404, detail="No hay ningún proyecto abierto.")
+        if not session.project.subtitles.items:
+            raise HTTPException(
+                status_code=400, detail="El proyecto no contiene subtítulos para exportar."
+            )
+        srt_text = format_srt(session.project.subtitles.items)
+        safe_name = (
+            "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in session.project.name).strip("_")
+            or "subtitulos"
+        )
+        return Response(
+            content=srt_text.encode("utf-8"),
+            media_type="text/plain; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{safe_name}.srt"',
+                "Access-Control-Allow-Origin": "*",
+            },
+        )
+
+    @app.post("/api/subtitles/export")
+    def api_export_srt_file(body: ExportSrtPayload) -> dict[str, Any]:
+        if session.project is None:
+            raise HTTPException(status_code=404, detail="No hay ningún proyecto abierto.")
+        if not session.project.subtitles.items:
+            raise HTTPException(
+                status_code=400, detail="El proyecto no contiene subtítulos para exportar."
+            )
+        try:
+            saved_path = export_srt(session.project, Path(body.output_path))
+            return {
+                "ok": True,
+                "output_path": str(saved_path),
+                "count": len(session.project.subtitles.items),
+            }
+        except VidEditError as exc:
+            raise _handle_error(exc) from exc
+
     # --- Render ---
 
     @app.post("/api/render")
@@ -734,6 +780,29 @@ def create_web_app(
             return {"ok": True, "job": jobs.get(job_id).to_dict()}
         except VidEditError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/render/{job_id}/download")
+    def api_render_download(job_id: str):
+        try:
+            job = jobs.get(job_id)
+        except VidEditError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        if job.status != "completed":
+            raise HTTPException(
+                status_code=409,
+                detail=f"El render '{job_id}' aún no ha finalizado (estado: {job.status}).",
+            )
+        out_path = Path(job.output_path)
+        if not out_path.is_file():
+            raise HTTPException(
+                status_code=404, detail="El archivo MP4 renderizado no se encontró en disco."
+            )
+        return FileResponse(
+            out_path,
+            media_type="video/mp4",
+            filename=out_path.name,
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
 
     # --- WebSocket ---
 
