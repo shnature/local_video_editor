@@ -818,19 +818,33 @@ def create_mcp_server(
         style_preset: str | None = None,
         burn_in: bool | None = None,
         font: str | None = None,
+        position: str | None = None,
+        x: float | None = None,
+        y: float | None = None,
         project_path: str | None = None,
     ) -> dict[str, Any]:
-        """Configura el preset visual (youtube_classic o reels_bold), fuente y burn_in de los subtítulos."""
+        """Configura el preset visual (youtube_classic o reels_bold), fuente, burn_in y posición global (bottom_safe, lower_third, center, top_safe o custom con x/y en 0.0–1.0) de los subtítulos."""
         try:
             preset_enum = (
                 _parse_enum(SubtitleStylePreset, style_preset, "style_preset")
                 if style_preset is not None
                 else None
             )
+            pos_enum = (
+                _parse_enum(TextPosition, position, "position")
+                if position is not None
+                else None
+            )
             _, warnings, path, proj = sess.mutate(
                 project_path,
                 lambda p, _path, _w: core_set_subtitle_style(
-                    p, style_preset=preset_enum, burn_in=burn_in, font=font
+                    p,
+                    style_preset=preset_enum,
+                    burn_in=burn_in,
+                    font=font,
+                    position=pos_enum,
+                    x=x,
+                    y=y,
                 ),
             )
             return _ok(

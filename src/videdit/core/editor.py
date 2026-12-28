@@ -1017,16 +1017,49 @@ def set_subtitle_style(
     style_preset: SubtitleStylePreset | None = None,
     burn_in: bool | None = None,
     font: str | None = None,
+    position: TextPosition | None = None,
+    x: float | None = None,
+    y: float | None = None,
 ) -> None:
-    """Actualiza el preset visual, fuente o modo burn_in de los subtítulos."""
+    """Actualiza el preset visual, fuente, burn_in o posición global de los subtítulos."""
+    if font is not None and not font.strip():
+        raise TimelineError("El nombre de la fuente no puede estar vacío.")
+
+    next_position = project.subtitles.position
+    next_x = project.subtitles.x
+    next_y = project.subtitles.y
+
+    if x is not None or y is not None:
+        if x is None or y is None:
+            raise TimelineError(
+                "Si indicas coordenadas personalizadas de subtítulos, debes proporcionar tanto 'x' como 'y'."
+            )
+        if not (0.0 <= x <= 1.0) or not (0.0 <= y <= 1.0):
+            raise TimelineError("Las coordenadas 'x' e 'y' de subtítulos deben estar entre 0.0 y 1.0.")
+        next_position = TextPosition.CUSTOM
+        next_x = round(float(x), 4)
+        next_y = round(float(y), 4)
+    elif position is not None:
+        if position == TextPosition.CUSTOM:
+            if next_x is None or next_y is None:
+                raise TimelineError(
+                    "La posición 'custom' de subtítulos requiere coordenadas 'x' e 'y' entre 0.0 y 1.0."
+                )
+            next_position = TextPosition.CUSTOM
+        else:
+            next_position = position
+            next_x = None
+            next_y = None
+
     if style_preset is not None:
         project.subtitles.style_preset = style_preset
     if burn_in is not None:
         project.subtitles.burn_in = burn_in
     if font is not None:
-        if not font.strip():
-            raise TimelineError("El nombre de la fuente no puede estar vacío.")
         project.subtitles.font = font.strip()
+    project.subtitles.position = next_position
+    project.subtitles.x = next_x
+    project.subtitles.y = next_y
 
 
 # --- Resumen del proyecto ---
@@ -1051,6 +1084,7 @@ def get_project_summary(project: Project) -> dict[str, Any]:
         "subtitle_count": len(project.subtitles.items),
         "subtitle_style": project.subtitles.style_preset.value,
         "subtitle_burn_in": project.subtitles.burn_in,
+        "subtitle_position": project.subtitles.position.value,
         "total_duration": total_duration,
         "clips": [
             {

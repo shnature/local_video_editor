@@ -12,6 +12,11 @@ import {
 } from "./media_import";
 import { buildDefaultProjectPath, validateProjectPathInput } from "./project_startup";
 import { computeStageComposition, type StageLayerState } from "./stage_compose";
+import {
+  computeDraggedSubtitleCoords,
+  computeSubtitleCssPosition,
+  defaultCustomCoords,
+} from "./subtitle_position";
 import { computeDragResult, type DragMode, type DragResult, type DragTarget } from "./timeline_drag";
 import { applyPendingVideoSeek, formatVideoError, syncVideoElement } from "./video_sync";
 import type {
@@ -553,14 +558,72 @@ function renderOverlaysOnly(): void {
   for (const sub of activeSubs) {
     const cls =
       proj.subtitles.style_preset === "reels_bold" ? "subtitle-reels" : "subtitle-youtube";
-    const left = isVertical ? "7.5%" : "8%";
-    const right = isVertical ? "14.8%" : "8%";
-    const bottom = isVertical ? "24%" : "6%";
+    const posCss = computeSubtitleCssPosition(proj.subtitles, isVertical);
     const font = proj.subtitles.font || "Segoe UI";
-    html += `<div class="subtitle-overlay" style="left:${left};right:${right};bottom:${bottom};font-family:'${font}',sans-serif;font-size:${subFontSize};"><span class="${cls}">${escapeHtml(sub.text)}</span></div>`;
+    html += `<div class="subtitle-overlay" title="Arrastra para mover la posición de los subtítulos" style="${posCss}font-family:'${font}',sans-serif;font-size:${subFontSize};"><span class="${cls}">${escapeHtml(sub.text)}</span></div>`;
   }
 
   layer.innerHTML = html;
+
+  // Arrastre directo de subtítulos sobre la vista previa del video
+  layer.querySelectorAll<HTMLElement>(".subtitle-overlay").forEach((subEl) => {
+    subEl.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const stageEl = document.querySelector<HTMLElement>(".stage");
+      if (!stageEl) return;
+
+      const startX = ev.clientX;
+      const startY = ev.clientY;
+      let moved = false;
+      let lastCoords: { x: number; y: number } | null = null;
+      let badge: HTMLDivElement | null = null;
+
+      const onMove = (moveEv: PointerEvent) => {
+        if (!moved && Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) < 3) return;
+        moved = true;
+        subEl.classList.add("dragging");
+
+        const rect = stageEl.getBoundingClientRect();
+        lastCoords = computeDraggedSubtitleCoords(moveEv.clientX, moveEv.clientY, rect);
+        subEl.style.left = `${(lastCoords.x * 100).toFixed(2)}%`;
+        subEl.style.top = `${(lastCoords.y * 100).toFixed(2)}%`;
+        subEl.style.right = "";
+        subEl.style.bottom = "";
+        subEl.style.transform = "translate(-50%, -50%)";
+        subEl.style.maxWidth = "86%";
+
+        if (!badge) {
+          badge = document.createElement("div");
+          badge.className = "drag-badge";
+          document.body.appendChild(badge);
+        }
+        badge.textContent = `Subtítulos X: ${Math.round(lastCoords.x * 100)}% · Y: ${Math.round(lastCoords.y * 100)}%`;
+        badge.style.left = `${Math.min(window.innerWidth - 180, moveEv.clientX + 12)}px`;
+        badge.style.top = `${Math.max(8, moveEv.clientY - 28)}px`;
+      };
+
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        subEl.classList.remove("dragging");
+        badge?.remove();
+        if (moved && lastCoords) {
+          void bridge.setSubtitleStyle({
+            position: "custom",
+            x: lastCoords.x,
+            y: lastCoords.y,
+          });
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+  });
 }
 
 function escapeHtml(str: string): string {
@@ -649,6 +712,34 @@ function renderInspector(): string {
     `;
   }
 
+  const isVerticalProj = proj.settings.height > proj.settings.width;
+  const subPos = proj.subtitles.position ?? "bottom_safe";
+  const fallbackCustom = defaultCustomCoords(subPos, isVerticalProj);
+  const subX = proj.subtitles.x ?? fallbackCustom.x;
+  const subY = proj.subtitles.y ?? fallbackCustom.y;
+  const subPosFieldsHtml = `
+    <div class="field">
+      <label>Posición de subtítulos</label>
+      <select id="inp-sub-pos">
+        <option value="bottom_safe" ${subPos === "bottom_safe" ? "selected" : ""}>Inferior segura</option>
+        <option value="lower_third" ${subPos === "lower_third" ? "selected" : ""}>Tercio inferior</option>
+        <option value="center" ${subPos === "center" ? "selected" : ""}>Centro</option>
+        <option value="top_safe" ${subPos === "top_safe" ? "selected" : ""}>Superior segura</option>
+        <option value="custom" ${subPos === "custom" ? "selected" : ""}>Personalizada (X/Y o arrastrar)</option>
+      </select>
+    </div>
+    <div id="sub-custom-coords" class="field-row" style="display:${subPos === "custom" ? "grid" : "none"};">
+      <div class="field">
+        <label>Horizontal X (<span id="lbl-sub-x">${Math.round(subX * 100)}</span>%)</label>
+        <input id="inp-sub-x" type="range" min="5" max="95" step="1" value="${Math.round(subX * 100)}" style="padding:0;" />
+      </div>
+      <div class="field">
+        <label>Vertical Y (<span id="lbl-sub-y">${Math.round(subY * 100)}</span>%)</label>
+        <input id="inp-sub-y" type="range" min="5" max="95" step="1" value="${Math.round(subY * 100)}" style="padding:0;" />
+      </div>
+    </div>
+  `;
+
   if (inspectorTab === "subtitles") {
     const orderedSubs = [...proj.subtitles.items].sort((a, b) => a.start - b.start || a.end - b.end);
     const listHtml =
@@ -703,6 +794,8 @@ function renderInspector(): string {
           <label>Fuente global</label>
           <select id="inp-sub-font">${subFontOptions}</select>
         </div>
+        ${subPosFieldsHtml}
+        <p class="hint-text">También puedes arrastrar el subtítulo directamente sobre la vista previa del video.</p>
         <div class="inspector-actions">
           <button id="btn-save-sub-style">Actualizar estilo</button>
           <button id="btn-quick-sub" class="primary">+ Nuevo en cabezal</button>
@@ -959,6 +1052,7 @@ function renderInspector(): string {
           <option value="false" ${!proj.subtitles.burn_in ? "selected" : ""}>No</option>
         </select>
       </div>
+      ${subPosFieldsHtml}
       <button id="btn-save-sub-style">Actualizar estilo</button>
       <hr style="border-color:var(--border-color);width:100%;margin:4px 0;" />
       <h3>Acciones rápidas</h3>
@@ -1930,12 +2024,76 @@ function bindEvents(): void {
     });
   }
 
+  const subPosSel = document.getElementById("inp-sub-pos") as HTMLSelectElement | null;
+  const subCoordsBox = document.getElementById("sub-custom-coords") as HTMLDivElement | null;
+  const subXInp = document.getElementById("inp-sub-x") as HTMLInputElement | null;
+  const subYInp = document.getElementById("inp-sub-y") as HTMLInputElement | null;
+
+  subPosSel?.addEventListener("change", () => {
+    const val = subPosSel.value;
+    if (subCoordsBox) {
+      subCoordsBox.style.display = val === "custom" ? "grid" : "none";
+    }
+    if (val === "custom" && subXInp && subYInp) {
+      void bridge.setSubtitleStyle({
+        position: "custom",
+        x: Number(subXInp.value) / 100,
+        y: Number(subYInp.value) / 100,
+      });
+    } else {
+      void bridge.setSubtitleStyle({ position: val });
+    }
+  });
+
+  const previewCustomSubtitleSliders = () => {
+    if (!subXInp || !subYInp) return;
+    const xPct = Number(subXInp.value);
+    const yPct = Number(subYInp.value);
+    const lblX = document.getElementById("lbl-sub-x");
+    const lblY = document.getElementById("lbl-sub-y");
+    if (lblX) lblX.textContent = String(xPct);
+    if (lblY) lblY.textContent = String(yPct);
+    document.querySelectorAll<HTMLElement>(".subtitle-overlay").forEach((el) => {
+      el.style.left = `${xPct}%`;
+      el.style.top = `${yPct}%`;
+      el.style.right = "";
+      el.style.bottom = "";
+      el.style.transform = "translate(-50%, -50%)";
+      el.style.maxWidth = "86%";
+    });
+  };
+
+  subXInp?.addEventListener("input", previewCustomSubtitleSliders);
+  subYInp?.addEventListener("input", previewCustomSubtitleSliders);
+  subXInp?.addEventListener("change", () => {
+    if (!subXInp || !subYInp) return;
+    void bridge.setSubtitleStyle({
+      position: "custom",
+      x: Number(subXInp.value) / 100,
+      y: Number(subYInp.value) / 100,
+    });
+  });
+  subYInp?.addEventListener("change", () => {
+    if (!subXInp || !subYInp) return;
+    void bridge.setSubtitleStyle({
+      position: "custom",
+      x: Number(subXInp.value) / 100,
+      y: Number(subYInp.value) / 100,
+    });
+  });
+
   document.getElementById("btn-save-sub-style")?.addEventListener("click", () => {
     const fontVal = (document.getElementById("inp-sub-font") as HTMLSelectElement | null)?.value ?? "";
+    const posVal = subPosSel?.value ?? "bottom_safe";
     const payload: Record<string, unknown> = {
       style_preset: (document.getElementById("inp-sub-preset") as HTMLSelectElement).value,
       burn_in: (document.getElementById("inp-sub-burn") as HTMLSelectElement).value === "true",
+      position: posVal,
     };
+    if (posVal === "custom" && subXInp && subYInp) {
+      payload.x = Number(subXInp.value) / 100;
+      payload.y = Number(subYInp.value) / 100;
+    }
     if (fontVal.trim()) {
       payload.font = fontVal.trim();
     }

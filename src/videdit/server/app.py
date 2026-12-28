@@ -218,6 +218,9 @@ class SubtitleStylePayload(BaseModel):
     style_preset: SubtitleStylePreset | None = None
     burn_in: bool | None = None
     font: str | None = None
+    position: TextPosition | None = None
+    x: float | None = None
+    y: float | None = None
 
 
 class RenderPayload(BaseModel):
@@ -834,7 +837,13 @@ def create_web_app(
             _, warnings, _, _ = session.mutate(
                 None,
                 lambda proj, _p, _w: set_subtitle_style(
-                    proj, style_preset=body.style_preset, burn_in=body.burn_in, font=body.font
+                    proj,
+                    style_preset=body.style_preset,
+                    burn_in=body.burn_in,
+                    font=body.font,
+                    position=body.position,
+                    x=body.x,
+                    y=body.y,
                 ),
             )
             return await _notify_change(warnings)

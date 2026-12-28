@@ -83,30 +83,65 @@ def _safe_margins(project: Project) -> tuple[int, int]:
     return margin, margin
 
 
-def _subtitle_style_line(project: Project) -> str:
-    font = project.subtitles.font or DEFAULT_FONT
+def _subtitle_position_layout(
+    project: Project, default_bottom_ratio_v: float, default_bottom_ratio_h: float
+) -> tuple[int, int, int, int, str]:
+    """Devuelve (alignment, margin_l, margin_r, margin_v, override_tag) para subtítulos globales."""
     w = project.settings.width
     h = project.settings.height
     margin_l, margin_r = _safe_margins(project)
     vertical = _is_vertical_reels(project)
+    subs = project.subtitles
+
+    if subs.position == TextPosition.CUSTOM and subs.x is not None and subs.y is not None:
+        px = int(round(subs.x * w))
+        py = int(round(subs.y * h))
+        return 5, margin_l, margin_r, 0, rf"{{\pos({px},{py})}}"
+
+    if subs.position == TextPosition.TOP_SAFE:
+        margin_v = int(round(h * (0.14 if vertical else 0.07)))
+        return 8, margin_l, margin_r, margin_v, ""
+
+    if subs.position == TextPosition.CENTER:
+        return 5, margin_l, margin_r, 0, ""
+
+    if subs.position == TextPosition.LOWER_THIRD:
+        margin_v = int(round(h * (0.28 if vertical else 0.18)))
+        return 2, margin_l, margin_r, margin_v, ""
+
+    # TextPosition.BOTTOM_SAFE (por defecto)
+    margin_v = int(round(h * (default_bottom_ratio_v if vertical else default_bottom_ratio_h)))
+    return 2, margin_l, margin_r, margin_v, ""
+
+
+def _subtitle_style_line(project: Project) -> tuple[str, str]:
+    font = project.subtitles.font or DEFAULT_FONT
+    h = project.settings.height
+    vertical = _is_vertical_reels(project)
 
     if project.subtitles.style_preset == SubtitleStylePreset.REELS_BOLD:
         size = max(36, int(round(h * (0.036 if vertical else 0.056))))  # 69px en 1920h, 60px en 1080h
-        margin_v = int(round(h * (0.24 if vertical else 0.08)))  # >=22% en Reels
-        # BorderStyle=1: contorno grueso negro + ligera sombra
-        return (
-            f"Style: Subtitle,{font},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,"
-            f"-1,0,0,0,100,100,0,0,1,5,2,2,{margin_l},{margin_r},{margin_v},1"
+        alignment, margin_l, margin_r, margin_v, override_tag = _subtitle_position_layout(
+            project, default_bottom_ratio_v=0.24, default_bottom_ratio_h=0.08
         )
+        # BorderStyle=1: contorno grueso negro + ligera sombra
+        line = (
+            f"Style: Subtitle,{font},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,"
+            f"-1,0,0,0,100,100,0,0,1,5,2,{alignment},{margin_l},{margin_r},{margin_v},1"
+        )
+        return line, override_tag
 
     # SubtitleStylePreset.YOUTUBE_CLASSIC
     size = max(32, int(round(h * (0.029 if vertical else 0.048))))  # 52px en 1080h
-    margin_v = int(round(h * (0.23 if vertical else 0.06)))  # respeta zona segura si se usa en 9:16
-    # BorderStyle=3: caja de fondo semitransparente oscura (en libass, OutlineColour es el color de la caja)
-    return (
-        f"Style: Subtitle,{font},{size},&H00FFFFFF,&H00FFFFFF,&H66000000,&H66000000,"
-        f"0,0,0,0,100,100,0,0,3,10,0,2,{margin_l},{margin_r},{margin_v},1"
+    alignment, margin_l, margin_r, margin_v, override_tag = _subtitle_position_layout(
+        project, default_bottom_ratio_v=0.23, default_bottom_ratio_h=0.06
     )
+    # BorderStyle=3: caja de fondo semitransparente oscura (en libass, OutlineColour es el color de la caja)
+    line = (
+        f"Style: Subtitle,{font},{size},&H00FFFFFF,&H00FFFFFF,&H66000000,&H66000000,"
+        f"0,0,0,0,100,100,0,0,3,10,0,{alignment},{margin_l},{margin_r},{margin_v},1"
+    )
+    return line, override_tag
 
 
 def _text_position_layout(project: Project, overlay: TextOverlay) -> tuple[int, int, int, int, str]:
@@ -176,6 +211,8 @@ def generate_ass_content(project: Project) -> str:
     w = project.settings.width
     h = project.settings.height
 
+    sub_style_line, sub_override_tag = _subtitle_style_line(project)
+
     header = [
         "[Script Info]",
         "ScriptType: v4.00+",
@@ -190,7 +227,7 @@ def generate_ass_content(project: Project) -> str:
             "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
             "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"
         ),
-        _subtitle_style_line(project),
+        sub_style_line,
     ]
 
     events = [
@@ -205,7 +242,7 @@ def generate_ass_content(project: Project) -> str:
         for item in ordered_subs:
             start_ts = format_ass_timestamp(item.start)
             end_ts = format_ass_timestamp(item.end)
-            text = escape_ass_text(item.text)
+            text = f"{sub_override_tag}{escape_ass_text(item.text)}"
             events.append(f"Dialogue: 0,{start_ts},{end_ts},Subtitle,,0,0,0,,{text}")
 
     # Capa 1: textos en pantalla (siempre encima de subtítulos)

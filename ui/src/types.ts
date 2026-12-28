@@ -115,6 +115,9 @@ export interface SubtitlesConfig {
   style_preset: SubtitleStylePreset;
   burn_in: boolean;
   font: string | null;
+  position?: TextPosition;
+  x?: number | null;
+  y?: number | null;
   items: SubtitleItem[];
 }
 

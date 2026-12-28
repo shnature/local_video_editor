@@ -239,7 +239,25 @@ class SubtitlesConfig(BaseModel):
     style_preset: SubtitleStylePreset = SubtitleStylePreset.YOUTUBE_CLASSIC
     burn_in: bool = True
     font: str | None = None
+    position: TextPosition = TextPosition.BOTTOM_SAFE
+    x: float | None = Field(default=None, ge=0.0, le=1.0)
+    y: float | None = Field(default=None, ge=0.0, le=1.0)
     items: list[SubtitleItem] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_subtitles_position(self) -> "SubtitlesConfig":
+        if self.position == TextPosition.CUSTOM:
+            if self.x is None or self.y is None:
+                raise ValueError(
+                    "La posición 'custom' de subtítulos requiere coordenadas 'x' e 'y' entre 0.0 y 1.0."
+                )
+        elif self.x is not None or self.y is not None:
+            if self.x is None or self.y is None:
+                raise ValueError(
+                    "Si indicas coordenadas personalizadas de subtítulos, debes proporcionar tanto 'x' como 'y'."
+                )
+            self.position = TextPosition.CUSTOM
+        return self
 
 
 class Project(BaseModel):

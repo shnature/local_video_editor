@@ -365,6 +365,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Preset visual (youtube_classic o reels_bold).",
     )
     p_sub_style.add_argument("--font", type=str, default=None, help="Fuente personalizada para subtítulos.")
+    p_sub_style.add_argument(
+        "--position",
+        choices=[p.value for p in TextPosition],
+        default=None,
+        help="Posición global de subtítulos (bottom_safe, lower_third, center, top_safe, custom).",
+    )
+    p_sub_style.add_argument("--x", type=float, default=None, help="Coordenada horizontal relativa 0.0–1.0 (para custom).")
+    p_sub_style.add_argument("--y", type=float, default=None, help="Coordenada vertical relativa 0.0–1.0 (para custom).")
     burn_grp = p_sub_style.add_mutually_exclusive_group()
     burn_grp.add_argument("--burn-in", action="store_true", help="Quemar subtítulos en el video.")
     burn_grp.add_argument("--no-burn-in", action="store_true", help="No quemar subtítulos al renderizar.")
@@ -839,11 +847,18 @@ def _dispatch(args: argparse.Namespace) -> None:
                 style_preset=SubtitleStylePreset(args.preset) if args.preset else None,
                 burn_in=burn_val,
                 font=args.font,
+                position=TextPosition(args.position) if args.position else None,
+                x=args.x,
+                y=args.y,
             )
             save_project(project, args.project)
+            pos_info = project.subtitles.position.value
+            if project.subtitles.position == TextPosition.CUSTOM:
+                pos_info += f" ({project.subtitles.x}, {project.subtitles.y})"
             print(
                 f"Estilo de subtítulos actualizado: preset={project.subtitles.style_preset.value}, "
-                f"burn_in={project.subtitles.burn_in}, fuente={project.subtitles.font or DEFAULT_FONT}."
+                f"burn_in={project.subtitles.burn_in}, fuente={project.subtitles.font or DEFAULT_FONT}, "
+                f"posición={pos_info}."
             )
             return
         if args.subtitle_command == "list":

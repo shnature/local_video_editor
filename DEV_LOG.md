@@ -547,3 +547,27 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `node --test --experimental-strip-types ui/src/audio_sync.test.ts ui/src/timeline_drag.test.ts ui/src/stage_compose.test.ts ui/src/media_import.test.ts ui/src/project_startup.test.ts` → **22 passed, 0 failed**.
 - `uv run --no-sync pytest` → **49 passed, 0 failed** (`25.01s`).
 - Pendiente aprobación del usuario para comitear/pushear en rama `spec/012-dark-dropdowns-and-ui-startup` y mergear a `main`.
+
+
+---
+
+## 2026-12-28 — Spec 013: Posición flexible de subtítulos (manual y vía agente MCP) (`v0.13.281226`)
+
+### Archivos creados
+- `specs/013_subtitle_position/spec.md`, `PLAN.md`, `VALIDATION.md` — Documentación SDD paso a paso de la Spec 013.
+- `ui/src/subtitle_position.ts`, `ui/src/subtitle_position.test.ts` — Lógica pura para posicionar subtítulos en CSS y convertir/acotar `[0.05, 0.95]` coordenadas al arrastrar en el escenario.
+- `tests/test_phase13_subtitle_position.py` — Pruebas de compatibilidad hacia atrás, validación, ASS para los 5 modos, REST, MCP y render real de fotogramas (`render_preview_frame`).
+
+### Archivos modificados
+- `src/videdit/models/project.py`, `src/videdit/core/editor.py`, `src/videdit/media/ass_generator.py` — Añadidos `position`, `x`, `y` en `SubtitlesConfig`, `set_subtitle_style` y generador ASS (`{\pos(px,py)}` en modo `custom`).
+- `src/videdit/server/app.py`, `src/videdit/mcp_server/server.py`, `src/videdit/cli.py`, `antigravity-plugin/skills/video-editor/SKILL.md` — Expuestos `position`, `x`, `y` en REST, MCP, CLI y documentación del skill.
+- `ui/src/types.ts`, `ui/src/bridge.ts`, `ui/src/styles.css`, `ui/src/main.ts` — Selector de posición + sliders `X% / Y%` en el inspector y arrastre directo de `.subtitle-overlay` sobre la vista previa del video.
+- `src/videdit/ui_dist/index.html` — Recompilado (`553.20 kB`).
+- `pyproject.toml`, `src/videdit/__init__.py`, `ui/package.json` — Versión `0.13.281226`.
+- `MEMORY.md` — Actualizado estado tras merge de Spec 012 y validación de Spec 013.
+
+### Verificación
+- `npm --prefix ui run build` → `src/videdit/ui_dist/index.html` (`553.20 kB`, 0 errores TS).
+- `node --test --experimental-strip-types ui/src/*.test.ts` → **25 passed, 0 failed**.
+- `uv run --no-sync pytest` → **52 passed, 0 failed** (`19.32s`).
+- Pendiente aprobación del usuario para comitear/pushear en rama `spec/013-subtitle-position` y mergear a `main`.
