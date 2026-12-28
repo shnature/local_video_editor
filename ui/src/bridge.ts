@@ -25,7 +25,7 @@ export class EditorBridge {
     const inIframe = window.parent !== window;
     if (inIframe) {
       try {
-        const app = new App({ name: "videdit", version: "0.11.281226" }, {});
+        const app = new App({ name: "videdit", version: "0.12.281226" }, {});
         app.ontoolresult = (result: unknown) => {
           const r = result as { structuredContent?: EditorStatePayload };
           if (r?.structuredContent) {
@@ -39,6 +39,7 @@ export class EditorBridge {
         app.onhostcontextchanged = (ctx) => {
           if (ctx.theme) applyDocumentTheme(ctx.theme);
           if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+          document.documentElement.style.colorScheme = "dark";
         };
         await app.connect();
         this.mcpApp = app;
@@ -46,6 +47,7 @@ export class EditorBridge {
         const ctx = app.getHostContext();
         if (ctx?.theme) applyDocumentTheme(ctx.theme);
         if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+        document.documentElement.style.colorScheme = "dark";
         await this.refreshState();
         return;
       } catch {
@@ -156,6 +158,31 @@ export class EditorBridge {
       for (const w of sc.warnings) this.onToast(`Aviso: ${w}`, false);
     }
     await this.refreshState();
+  }
+
+  async createProject(payload: {
+    project_path: string;
+    preset: string;
+    name?: string;
+    fps: number;
+  }): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("create_project", payload);
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", "/api/project/create", payload);
+      this.onState(state);
+    }
+  }
+
+  async openProject(projectPath: string): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("open_project", { project_path: projectPath });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", "/api/project/open", {
+        project_path: projectPath,
+      });
+      this.onState(state);
+    }
   }
 
   async setPreset(preset: string, fps?: number): Promise<void> {

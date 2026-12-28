@@ -10,6 +10,7 @@ import {
   validateExtensionForTarget,
   type ImportTarget,
 } from "./media_import";
+import { buildDefaultProjectPath, validateProjectPathInput } from "./project_startup";
 import { computeStageComposition, type StageLayerState } from "./stage_compose";
 import { computeDragResult, type DragMode, type DragResult, type DragTarget } from "./timeline_drag";
 import { applyPendingVideoSeek, formatVideoError, syncVideoElement } from "./video_sync";
@@ -48,6 +49,202 @@ let importDuration = 3.0;
 let importStartAt = 0.0;
 let importAppendSrt = false;
 let importBusy = false;
+let projectModalOpen = false;
+let launcherName = "mi_video";
+let launcherPreset: "youtube_1080p" | "instagram_reels" = "youtube_1080p";
+let launcherFps = 30;
+let launcherCreatePath = "";
+let launcherPathCustomized = false;
+let launcherOpenPath = "";
+let launcherBusy = false;
+
+function resetEditorPlaybackAndSelection(): void {
+  if (isPlaying) {
+    isPlaying = false;
+    lastFrameTs = 0;
+    if (rafId) cancelAnimationFrame(rafId);
+  }
+  audioPool.clear();
+  playhead = 0;
+  selection = { kind: "none" };
+  inspectorTab = "props";
+  activeJob = null;
+}
+
+function syncDefaultLauncherPath(): void {
+  if (!launcherPathCustomized) {
+    launcherCreatePath = buildDefaultProjectPath(state?.default_projects_dir, launcherName);
+  }
+}
+
+function openProjectModal(): void {
+  launcherPathCustomized = false;
+  launcherName = "mi_video";
+  launcherPreset = state?.project?.settings.preset ?? "youtube_1080p";
+  launcherFps = state?.project?.settings.fps ?? 30;
+  launcherCreatePath = buildDefaultProjectPath(state?.default_projects_dir, launcherName);
+  launcherOpenPath = state?.project_path || "";
+  launcherBusy = false;
+  projectModalOpen = true;
+  render();
+}
+
+function renderProjectLauncherBody(mode: "startup" | "modal"): string {
+  syncDefaultLauncherPath();
+  return `
+    <div class="startup-section">
+      <h3>Crear nuevo proyecto</h3>
+      <div class="field">
+        <label>Nombre del proyecto</label>
+        <input id="inp-proj-name" type="text" value="${escapeHtml(launcherName)}" placeholder="mi_video" ${launcherBusy ? "disabled" : ""} />
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Formato</label>
+          <select id="inp-proj-preset" ${launcherBusy ? "disabled" : ""}>
+            <option value="youtube_1080p" ${launcherPreset === "youtube_1080p" ? "selected" : ""}>YouTube 16:9 (1080p)</option>
+            <option value="instagram_reels" ${launcherPreset === "instagram_reels" ? "selected" : ""}>Instagram Reels 9:16</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>FPS</label>
+          <select id="inp-proj-fps" ${launcherBusy ? "disabled" : ""}>
+            <option value="30" ${launcherFps === 30 ? "selected" : ""}>30 fps</option>
+            <option value="60" ${launcherFps === 60 ? "selected" : ""}>60 fps</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>Archivo de proyecto (.json)</label>
+        <div style="display:flex;gap:6px;">
+          <input id="inp-proj-create-path" type="text" value="${escapeHtml(launcherCreatePath)}" style="flex:1;" ${launcherBusy ? "disabled" : ""} />
+          <button id="btn-pick-proj-save" ${launcherBusy ? "disabled" : ""}>📁 Ubicación…</button>
+        </div>
+      </div>
+      <div class="inspector-actions" style="justify-content:flex-end;">
+        <button id="btn-create-project" class="primary" ${launcherBusy ? "disabled" : ""}>
+          ${launcherBusy ? "Creando…" : "Crear proyecto"}
+        </button>
+      </div>
+    </div>
+
+    <div class="startup-section">
+      <h3>Abrir proyecto existente</h3>
+      <div class="field">
+        <label>Ruta de project.json</label>
+        <div style="display:flex;gap:6px;">
+          <input id="inp-proj-open-path" type="text" value="${escapeHtml(launcherOpenPath)}" placeholder="Ruta local a project.json" style="flex:1;" ${launcherBusy ? "disabled" : ""} />
+          <button id="btn-pick-proj-open" ${launcherBusy ? "disabled" : ""}>📁 Examinar…</button>
+        </div>
+      </div>
+      <div class="inspector-actions" style="justify-content:flex-end;">
+        ${mode === "modal" ? `<button id="btn-close-project-modal" ${launcherBusy ? "disabled" : ""}>Cerrar</button>` : ""}
+        <button id="btn-open-project" ${launcherBusy ? "disabled" : ""}>
+          ${launcherBusy ? "Abriendo…" : "Abrir proyecto"}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function bindProjectLauncherEvents(): void {
+  document.getElementById("inp-proj-name")?.addEventListener("input", (ev) => {
+    launcherName = (ev.target as HTMLInputElement).value;
+    if (!launcherPathCustomized) {
+      launcherCreatePath = buildDefaultProjectPath(state?.default_projects_dir, launcherName);
+      const pathInp = document.getElementById("inp-proj-create-path") as HTMLInputElement | null;
+      if (pathInp) pathInp.value = launcherCreatePath;
+    }
+  });
+  document.getElementById("inp-proj-preset")?.addEventListener("change", (ev) => {
+    launcherPreset = (ev.target as HTMLSelectElement).value as "youtube_1080p" | "instagram_reels";
+  });
+  document.getElementById("inp-proj-fps")?.addEventListener("change", (ev) => {
+    launcherFps = Number((ev.target as HTMLSelectElement).value) || 30;
+  });
+  document.getElementById("inp-proj-create-path")?.addEventListener("input", (ev) => {
+    launcherCreatePath = (ev.target as HTMLInputElement).value;
+    launcherPathCustomized = true;
+  });
+  document.getElementById("inp-proj-open-path")?.addEventListener("input", (ev) => {
+    launcherOpenPath = (ev.target as HTMLInputElement).value;
+  });
+
+  document.getElementById("btn-pick-proj-save")?.addEventListener("click", async () => {
+    try {
+      const res = await bridge.pickLocalFile("project_save");
+      if (!res.cancelled && res.path) {
+        launcherCreatePath = res.path;
+        launcherPathCustomized = true;
+        render();
+      }
+    } catch {
+      // toast already shown
+    }
+  });
+
+  document.getElementById("btn-pick-proj-open")?.addEventListener("click", async () => {
+    try {
+      const res = await bridge.pickLocalFile("project");
+      if (!res.cancelled && res.path) {
+        launcherOpenPath = res.path;
+        render();
+      }
+    } catch {
+      // toast already shown
+    }
+  });
+
+  document.getElementById("btn-create-project")?.addEventListener("click", async () => {
+    const err = validateProjectPathInput(launcherCreatePath);
+    if (err) {
+      showToast(err, true);
+      return;
+    }
+    launcherBusy = true;
+    render();
+    try {
+      resetEditorPlaybackAndSelection();
+      await bridge.createProject({
+        project_path: launcherCreatePath.trim(),
+        preset: launcherPreset,
+        name: launcherName.trim() || undefined,
+        fps: launcherFps,
+      });
+      projectModalOpen = false;
+      launcherBusy = false;
+      showToast("Proyecto creado correctamente.");
+    } catch {
+      launcherBusy = false;
+      render();
+    }
+  });
+
+  document.getElementById("btn-open-project")?.addEventListener("click", async () => {
+    const err = validateProjectPathInput(launcherOpenPath);
+    if (err) {
+      showToast(err, true);
+      return;
+    }
+    launcherBusy = true;
+    render();
+    try {
+      resetEditorPlaybackAndSelection();
+      await bridge.openProject(launcherOpenPath.trim());
+      projectModalOpen = false;
+      launcherBusy = false;
+      showToast("Proyecto abierto correctamente.");
+    } catch {
+      launcherBusy = false;
+      render();
+    }
+  });
+
+  document.getElementById("btn-close-project-modal")?.addEventListener("click", () => {
+    projectModalOpen = false;
+    render();
+  });
+}
 
 function openImportModal(target: ImportTarget): void {
   const defaults = defaultImportOptions(target);
@@ -785,12 +982,18 @@ function render(): void {
   if (!state.has_project || !state.project || !state.summary) {
     audioPool.clear();
     root.innerHTML = `
-      <div class="empty-state">
-        <h2>videdit — Editor de Video Local</h2>
-        <p>No hay ningún proyecto abierto en este momento.</p>
-        <p>Pide a Antigravity que cree o abra un proyecto (<code>create_project</code> / <code>open_project</code>) o ejecuta <code>videdit ui proyecto.json</code>.</p>
+      <div class="startup-screen">
+        <div class="startup-card">
+          <div class="startup-header">
+            <h2><span class="brand-dot"></span>videdit — Editor de Video Local</h2>
+            <p>Crea un proyecto nuevo en un clic o abre un <code>project.json</code> existente para comenzar a editar.</p>
+          </div>
+          ${renderProjectLauncherBody("startup")}
+        </div>
       </div>
+      ${toastMsg ? `<div class="toast ${toastMsg.isError ? "error" : ""}">${escapeHtml(toastMsg.text)}</div>` : ""}
     `;
+    bindProjectLauncherEvents();
     return;
   }
 
@@ -1078,12 +1281,22 @@ function render(): void {
       </div>`
     : "";
 
+  const projectModalHtml = projectModalOpen
+    ? `<div class="render-modal">
+        <div class="render-card">
+          <h3 style="margin:0;">Cambiar o crear proyecto</h3>
+          ${renderProjectLauncherBody("modal")}
+        </div>
+      </div>`
+    : "";
+
   root.innerHTML = `
     <div class="layout">
       <header class="topbar">
         <div class="topbar-left">
           <span class="brand"><span class="brand-dot"></span>videdit</span>
           <span class="project-name" title="${escapeHtml(state.project_path || "")}">${escapeHtml(proj.name)}</span>
+          <button id="btn-open-project-modal" title="Crear o abrir otro proyecto">Proyecto</button>
           <select id="sel-preset" title="Preset de formato">
             <option value="youtube_1080p" ${proj.settings.preset === "youtube_1080p" ? "selected" : ""}>YouTube 16:9 (1080p)</option>
             <option value="instagram_reels" ${proj.settings.preset === "instagram_reels" ? "selected" : ""}>Instagram Reels 9:16</option>
@@ -1150,6 +1363,7 @@ function render(): void {
     </div>
     ${renderModalHtml}
     ${importModalHtml}
+    ${projectModalHtml}
     ${toastMsg ? `<div class="toast ${toastMsg.isError ? "error" : ""}">${escapeHtml(toastMsg.text)}</div>` : ""}
   `;
 
@@ -1275,6 +1489,10 @@ function bindEvents(): void {
     void bridge.splitClip(active.id, rel);
   });
 
+  document.getElementById("btn-open-project-modal")?.addEventListener("click", () => openProjectModal());
+  if (projectModalOpen) {
+    bindProjectLauncherEvents();
+  }
   document.getElementById("btn-open-import")?.addEventListener("click", () => openImportModal("video"));
   document.getElementById("btn-media-open-import")?.addEventListener("click", () => openImportModal("library"));
   document.querySelectorAll<HTMLButtonElement>("[data-open-import]").forEach((btn) => {

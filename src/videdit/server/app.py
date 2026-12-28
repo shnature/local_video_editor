@@ -76,6 +76,17 @@ class PresetPayload(BaseModel):
     fps: int | None = None
 
 
+class CreateProjectPayload(BaseModel):
+    project_path: str
+    preset: ProjectPreset = ProjectPreset.YOUTUBE_1080P
+    name: str | None = None
+    fps: int = 30
+
+
+class OpenProjectPayload(BaseModel):
+    project_path: str
+
+
 class AddClipPayload(BaseModel):
     media_id: str
     source_in: float = 0.0
@@ -261,10 +272,12 @@ class _WebSocketHub:
 
 def build_editor_state_payload(session: ProjectSession) -> dict[str, Any]:
     """Construye el payload unificado de estado para la UI (REST y MCP App)."""
+    default_projects_dir = str(Path.home() / "videdit_projects")
     if session.project is None or session.project_path is None:
         return {
             "has_project": False,
             "project_path": None,
+            "default_projects_dir": default_projects_dir,
             "project": None,
             "summary": None,
             "can_undo": False,
@@ -275,6 +288,7 @@ def build_editor_state_payload(session: ProjectSession) -> dict[str, Any]:
     return {
         "has_project": True,
         "project_path": str(session.project_path),
+        "default_projects_dir": default_projects_dir,
         "project": session.project.model_dump(mode="json"),
         "summary": get_project_summary(session.project),
         "can_undo": session.history.can_undo,
@@ -475,6 +489,31 @@ def create_web_app(
         )
 
     # --- Mutaciones del proyecto ---
+
+    @app.post("/api/project/create")
+    async def api_create_project(body: CreateProjectPayload) -> dict[str, Any]:
+        if not body.project_path.strip():
+            raise HTTPException(status_code=400, detail="La ruta del proyecto no puede estar vacía.")
+        try:
+            session.create(
+                Path(body.project_path.strip()),
+                preset=body.preset,
+                name=body.name.strip() if body.name else None,
+                fps=body.fps,
+            )
+            return await _notify_change()
+        except VidEditError as exc:
+            raise _handle_error(exc) from exc
+
+    @app.post("/api/project/open")
+    async def api_open_project(body: OpenProjectPayload) -> dict[str, Any]:
+        if not body.project_path.strip():
+            raise HTTPException(status_code=400, detail="La ruta del proyecto no puede estar vacía.")
+        try:
+            session.open(Path(body.project_path.strip()))
+            return await _notify_change()
+        except VidEditError as exc:
+            raise _handle_error(exc) from exc
 
     @app.post("/api/project/preset")
     async def api_set_preset(body: PresetPayload) -> dict[str, Any]:

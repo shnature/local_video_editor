@@ -523,3 +523,27 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `node --test --experimental-strip-types ui/src/audio_sync.test.ts ui/src/timeline_drag.test.ts ui/src/stage_compose.test.ts ui/src/media_import.test.ts` → **19 passed, 0 failed**.
 - `uv run --no-sync pytest` → **46 passed, 0 failed** (`18.19s`).
 - Pendiente aprobación del usuario para comitear/pushear en rama `spec/011-manual-media-import` y mergear a `main`.
+
+
+---
+
+## 2026-12-28 — Spec 012: Contraste oscuro en desplegables e inicio autónomo de proyectos (`v0.12.281226`)
+
+### Archivos creados
+- `specs/012_dark_dropdowns_and_ui_startup/spec.md`, `PLAN.md`, `VALIDATION.md` — Documentación SDD paso a paso de la Spec 012.
+- `ui/src/project_startup.ts`, `ui/src/project_startup.test.ts` — Utilidades puras para saneamiento de nombres de carpeta y construcción/validación de rutas `.json` en Windows y POSIX.
+- `tests/test_phase12_startup_and_projects.py` — Pruebas REST de `default_projects_dir`, `POST /api/project/create`, `POST /api/project/open` y selector nativo `project` / `project_save`.
+
+### Archivos modificados
+- `src/videdit/server/file_picker.py` — Añadidos modos `project` y `project_save` (diálogo abrir/guardar `.json` en `tkinter` y respaldo PowerShell).
+- `src/videdit/server/app.py` — Añadido `default_projects_dir` en `build_editor_state_payload` y nuevos endpoints `POST /api/project/create` y `POST /api/project/open`.
+- `ui/src/styles.css`, `ui/src/bridge.ts`, `ui/src/types.ts`, `ui/src/main.ts` — Forzado `color-scheme: dark` y contraste oscuro explícito en `select`/`option`/`optgroup`, pantalla de inicio interactiva sin proyecto abierto y botón/modal **Proyecto** en la barra superior.
+- `src/videdit/ui_dist/index.html` — Recompilado (`547.84 kB`).
+- `pyproject.toml`, `src/videdit/__init__.py`, `ui/package.json` — Versión `0.12.281226`.
+- `MEMORY.md` — Actualizado estado tras merge de Spec 011 y validación de Spec 012.
+
+### Verificación
+- `npm --prefix ui run build` → `src/videdit/ui_dist/index.html` (`547.84 kB`, 0 errores TS).
+- `node --test --experimental-strip-types ui/src/audio_sync.test.ts ui/src/timeline_drag.test.ts ui/src/stage_compose.test.ts ui/src/media_import.test.ts ui/src/project_startup.test.ts` → **22 passed, 0 failed**.
+- `uv run --no-sync pytest` → **49 passed, 0 failed** (`25.01s`).
+- Pendiente aprobación del usuario para comitear/pushear en rama `spec/012-dark-dropdowns-and-ui-startup` y mergear a `main`.

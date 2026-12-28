@@ -1,10 +1,15 @@
 :root {
+  color-scheme: dark;
   --bg-primary: var(--color-background-primary, #0f1115);
   --bg-secondary: var(--color-background-secondary, #161922);
   --bg-tertiary: var(--color-background-tertiary, #1f2430);
   --text-primary: var(--color-text-primary, #f1f5f9);
   --text-secondary: var(--color-text-secondary, #94a3b8);
   --border-color: var(--color-border-primary, #2a3140);
+  --select-bg: #1f2430;
+  --select-fg: #f1f5f9;
+  --select-option-bg: #161922;
+  --select-option-checked: #0284c7;
   --accent: #38bdf8;
   --accent-purple: #a78bfa;
   --accent-green: #34d399;
@@ -18,6 +23,7 @@
 }
 
 html, body, #app {
+  color-scheme: dark;
   margin: 0;
   padding: 0;
   height: 100%;
@@ -97,6 +103,29 @@ button, select, input, textarea {
   border: 1px solid var(--border-color);
   border-radius: 6px;
   padding: 5px 9px;
+}
+
+select {
+  color-scheme: dark;
+  background-color: var(--select-bg);
+  color: var(--select-fg);
+}
+
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+select option,
+select optgroup {
+  background-color: var(--select-option-bg);
+  color: var(--select-fg);
+}
+
+select option:checked,
+select option:hover {
+  background-color: var(--select-option-checked);
+  color: #ffffff;
 }
 
 button {
@@ -731,6 +760,65 @@ button.mini-btn {
   color: var(--text-secondary);
   text-align: center;
   padding: 24px;
+}
+
+.startup-screen {
+  height: 100vh;
+  width: 100%;
+  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--bg-primary);
+}
+
+.startup-card {
+  width: min(480px, 100%);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.startup-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.startup-header h2 {
+  margin: 0;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.startup-header p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.startup-section {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.startup-section h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .toast {
