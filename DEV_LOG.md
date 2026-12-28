@@ -497,3 +497,29 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `node --test --experimental-strip-types ui/src/audio_sync.test.ts ui/src/timeline_drag.test.ts ui/src/stage_compose.test.ts` → **15 passed, 0 failed**.
 - `uv run --no-sync pytest` → **42 passed, 0 failed** (17.04s).
 - Pendiente aprobación del usuario para comitear/pushear en rama `spec/010-preview-transitions-and-fades` y mergear a `main`.
+
+
+---
+
+## 2026-12-28 — Spec 011: Importación manual de medios y subtítulos desde la interfaz (`v0.11.281226`)
+
+### Archivos creados
+- `specs/011_manual_media_import/spec.md`, `PLAN.md`, `VALIDATION.md` — Documentación SDD paso a paso de la Spec 011.
+- `src/videdit/server/file_picker.py` — Selector nativo de archivos locales en subproceso aislado (`tkinter.filedialog` + respaldo PowerShell en Windows) con filtros en español y manejo de cancelación/entornos sin GUI.
+- `ui/src/media_import.ts`, `ui/src/media_import.test.ts` — Lógica pura de filtros `accept`, validación de extensiones por pista, compatibilidad de biblioteca y opciones por defecto.
+- `tests/test_phase11_manual_import.py` — Pruebas REST de importación por ruta, deduplicación, subida binaria sin `python-multipart`, importación `.srt` (reemplazar/añadir) y selector nativo.
+
+### Archivos modificados
+- `src/videdit/models/presets.py`, `src/videdit/server/streaming.py` — Añadido soporte para audio `.aac`, `.ogg` y `.flac`.
+- `src/videdit/core/editor.py` — Extraído `import_srt_content(project, content, append)` reutilizado por `import_srt`.
+- `src/videdit/server/app.py` — Añadidos endpoints `POST /api/system/pick-file`, `POST /api/media/import`, `POST /api/media/upload` y `POST /api/subtitles/import`.
+- `ui/src/bridge.ts`, `ui/src/main.ts`, `ui/src/styles.css` — Botón `+ Importar` en topbar, botones `+` en carriles del timeline, modal unificado de importación y pestaña **Medios (N)** en el inspector.
+- `src/videdit/ui_dist/index.html` — Recompilado (`540.35 kB`).
+- `pyproject.toml`, `src/videdit/__init__.py`, `ui/package.json` — Versión `0.11.281226`.
+- `MEMORY.md` — Actualizado estado tras merge de Spec 010 y validación de Spec 011.
+
+### Verificación
+- `npm --prefix ui run build` → `src/videdit/ui_dist/index.html` (`540.35 kB`, 0 errores TS).
+- `node --test --experimental-strip-types ui/src/audio_sync.test.ts ui/src/timeline_drag.test.ts ui/src/stage_compose.test.ts ui/src/media_import.test.ts` → **19 passed, 0 failed**.
+- `uv run --no-sync pytest` → **46 passed, 0 failed** (`18.19s`).
+- Pendiente aprobación del usuario para comitear/pushear en rama `spec/011-manual-media-import` y mergear a `main`.

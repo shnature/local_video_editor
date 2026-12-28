@@ -1,6 +1,15 @@
 import "./styles.css";
 import { AudioTrackPool } from "./audio_sync";
 import { EditorBridge } from "./bridge";
+import {
+  defaultImportOptions,
+  getAcceptFilter,
+  getAllowedTargetsForMediaType,
+  getBackendTarget,
+  getPickerKind,
+  validateExtensionForTarget,
+  type ImportTarget,
+} from "./media_import";
 import { computeStageComposition, type StageLayerState } from "./stage_compose";
 import { computeDragResult, type DragMode, type DragResult, type DragTarget } from "./timeline_drag";
 import { applyPendingVideoSeek, formatVideoError, syncVideoElement } from "./video_sync";
@@ -22,7 +31,7 @@ let playhead = 0;
 let isPlaying = false;
 let showSafeZones = true;
 let inspectorOpen = false;
-let inspectorTab: "props" | "subtitles" = "props";
+let inspectorTab: "props" | "media" | "subtitles" = "props";
 let mediaErrorMsg: string | null = null;
 let pxPerSecond = 90;
 let rafId: number | null = null;
@@ -30,6 +39,29 @@ let lastFrameTs = 0;
 let renderModalOpen = false;
 let exportSrtAlso = false;
 let activeJob: RenderJob | null = null;
+let importModalOpen = false;
+let importTarget: ImportTarget = "video";
+let importFilePath = "";
+let importVolume = 1.0;
+let importLoop = false;
+let importDuration = 3.0;
+let importStartAt = 0.0;
+let importAppendSrt = false;
+let importBusy = false;
+
+function openImportModal(target: ImportTarget): void {
+  const defaults = defaultImportOptions(target);
+  importTarget = target;
+  importFilePath = "";
+  importVolume = defaults.volume;
+  importLoop = defaults.loop;
+  importDuration = defaults.duration;
+  importStartAt = Number(playhead.toFixed(2));
+  importAppendSrt = defaults.append;
+  importBusy = false;
+  importModalOpen = true;
+  render();
+}
 let toastTimer: number | null = null;
 let toastMsg: { text: string; isError: boolean } | null = null;
 
@@ -359,13 +391,66 @@ function renderInspector(): string {
       .join("");
 
   const closeBtn = `<button id="btn-close-inspector" class="narrow-only" title="Cerrar inspector">✕</button>`;
+  const mediaCount = Object.keys(proj.media).length;
   const tabsHtml = `
     <div class="inspector-tabs">
-      <button id="tab-props" class="inspector-tab ${inspectorTab === "props" ? "active" : ""}">Propiedades</button>
-      <button id="tab-subtitles" class="inspector-tab ${inspectorTab === "subtitles" ? "active" : ""}">Subtítulos (${proj.subtitles.items.length})</button>
+      <button id="tab-props" class="inspector-tab ${inspectorTab === "props" ? "active" : ""}">Props</button>
+      <button id="tab-media" class="inspector-tab ${inspectorTab === "media" ? "active" : ""}">Medios (${mediaCount})</button>
+      <button id="tab-subtitles" class="inspector-tab ${inspectorTab === "subtitles" ? "active" : ""}">Subs (${proj.subtitles.items.length})</button>
       ${closeBtn}
     </div>
   `;
+
+  if (inspectorTab === "media") {
+    const entries = Object.entries(proj.media);
+    const listHtml =
+      entries.length === 0
+        ? `<p class="hint-text">No hay medios importados todavía. Pulsa «+ Importar archivo» para añadir videos, audio, música o imágenes.</p>`
+        : `<div class="media-list">
+            ${entries
+              .map(([mediaId, asset]) => {
+                const fileName = asset.path.split(/[\\/]/).pop() || asset.path;
+                const durTxt = asset.duration != null ? `${asset.duration.toFixed(1)}s` : "Imagen";
+                const typeLabel =
+                  asset.type === "video" ? "Video" : asset.type === "image" ? "Imagen" : "Audio";
+                const thumbHtml =
+                  asset.type === "audio"
+                    ? `<div class="media-thumb">♪</div>`
+                    : `<img class="media-thumb" src="${bridge.thumbnailUrl(mediaId)}" alt="" onerror="this.style.display='none'" />`;
+                const actions = getAllowedTargetsForMediaType(asset.type)
+                  .map(
+                    (act) =>
+                      `<button class="mini-btn" data-media-add="${mediaId}" data-media-target="${act.target}">${act.label}</button>`
+                  )
+                  .join("");
+                return `
+                  <div class="media-card">
+                    <div class="media-card-head">
+                      ${thumbHtml}
+                      <div class="media-meta">
+                        <div class="media-title" title="${escapeHtml(asset.path)}">${escapeHtml(fileName)}</div>
+                        <div class="media-sub">${mediaId} · ${typeLabel} · ${durTxt}</div>
+                      </div>
+                    </div>
+                    <div class="inspector-actions">${actions}</div>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>`;
+
+    return `
+      <aside class="inspector">
+        ${tabsHtml}
+        <div class="inspector-header"><h3>Biblioteca de medios</h3></div>
+        <div class="inspector-actions">
+          <button id="btn-media-open-import" class="primary">+ Importar archivo</button>
+        </div>
+        <p class="hint-text">Inserta cualquier recurso en la posición actual del cabezal (${fmtTime(playhead)}).</p>
+        ${listHtml}
+      </aside>
+    `;
+  }
 
   if (inspectorTab === "subtitles") {
     const orderedSubs = [...proj.subtitles.items].sort((a, b) => a.start - b.start || a.end - b.end);
@@ -917,6 +1002,82 @@ function render(): void {
       </div>`
     : "";
 
+  const isAudioTarget = importTarget === "audio" || importTarget === "music";
+  const isImageTarget = importTarget === "image" || importTarget === "image_video";
+  const isSubtitleTarget = importTarget === "subtitle";
+
+  const importModalHtml = importModalOpen
+    ? `<div class="render-modal">
+        <div class="render-card">
+          <h3 style="margin:0;">Importar archivo manual</h3>
+          <div class="field">
+            <label>Tipo / Pista destino</label>
+            <select id="inp-import-target" ${importBusy ? "disabled" : ""}>
+              <option value="video" ${importTarget === "video" ? "selected" : ""}>Video (pista Video)</option>
+              <option value="audio" ${importTarget === "audio" ? "selected" : ""}>Audio voz/efectos (pista Audio)</option>
+              <option value="music" ${importTarget === "music" ? "selected" : ""}>Música de fondo (pista Música)</option>
+              <option value="image" ${importTarget === "image" ? "selected" : ""}>Imagen superpuesta (pista Imágenes)</option>
+              <option value="image_video" ${importTarget === "image_video" ? "selected" : ""}>Imagen como clip de Video</option>
+              <option value="subtitle" ${importTarget === "subtitle" ? "selected" : ""}>Subtítulos (.srt)</option>
+              <option value="library" ${importTarget === "library" ? "selected" : ""}>Solo biblioteca de medios</option>
+            </select>
+          </div>
+          ${
+            isAudioTarget
+              ? `<div class="field-row">
+                  <div class="field"><label>Inicio timeline (s)</label><input id="inp-import-start" type="number" step="0.1" min="0" value="${importStartAt}" /></div>
+                  <div class="field"><label>Volumen (${Math.round(importVolume * 100)}%)</label><input id="inp-import-vol" type="number" step="0.05" min="0" max="2" value="${importVolume}" /></div>
+                </div>
+                <label class="checkbox-row">
+                  <input id="inp-import-loop" type="checkbox" ${importLoop ? "checked" : ""} />
+                  Repetir en bucle (loop) hasta el final del video
+                </label>`
+              : ""
+          }
+          ${
+            isImageTarget
+              ? `<div class="field-row">
+                  ${
+                    importTarget === "image"
+                      ? `<div class="field"><label>Inicio timeline (s)</label><input id="inp-import-start" type="number" step="0.1" min="0" value="${importStartAt}" /></div>`
+                      : ""
+                  }
+                  <div class="field"><label>Duración (s)</label><input id="inp-import-dur" type="number" step="0.5" min="0.2" value="${importDuration}" /></div>
+                </div>`
+              : ""
+          }
+          ${
+            isSubtitleTarget
+              ? `<div class="field">
+                  <label>Modo de importación .srt</label>
+                  <select id="inp-import-srt-mode">
+                    <option value="replace" ${!importAppendSrt ? "selected" : ""}>Reemplazar subtítulos actuales</option>
+                    <option value="append" ${importAppendSrt ? "selected" : ""}>Añadir a los subtítulos existentes</option>
+                  </select>
+                </div>`
+              : ""
+          }
+          <div class="field">
+            <label>Desde tu equipo (sin duplicar archivos grandes)</label>
+            <div style="display:flex;gap:6px;">
+              <input id="inp-import-path" type="text" placeholder="Ruta local (ej. C:\\Videos\\clip.mp4)" value="${escapeHtml(importFilePath)}" style="flex:1;" ${importBusy ? "disabled" : ""} />
+              <button id="btn-pick-local" ${importBusy ? "disabled" : ""}>📁 Examinar…</button>
+            </div>
+          </div>
+          <div class="import-divider">o subir desde el navegador</div>
+          <div class="field">
+            <input id="inp-import-file" type="file" accept="${getAcceptFilter(importTarget)}" ${importBusy ? "disabled" : ""} />
+          </div>
+          <div class="inspector-actions" style="justify-content:flex-end;">
+            <button id="btn-close-import" ${importBusy ? "disabled" : ""}>Cerrar</button>
+            <button id="btn-confirm-import" class="primary" ${importBusy ? "disabled" : ""}>
+              ${importBusy ? "Importando…" : "Importar"}
+            </button>
+          </div>
+        </div>
+      </div>`
+    : "";
+
   root.innerHTML = `
     <div class="layout">
       <header class="topbar">
@@ -929,6 +1090,7 @@ function render(): void {
           </select>
         </div>
         <div class="topbar-right">
+          <button id="btn-open-import">+ Importar</button>
           <button id="btn-undo" ${!state.can_undo ? "disabled" : ""}>↶ Deshacer</button>
           <button id="btn-redo" ${!state.can_redo ? "disabled" : ""}>↷ Rehacer</button>
           <button id="btn-safe" class="${showSafeZones ? "active-toggle" : ""}">Zonas seguras</button>
@@ -977,16 +1139,17 @@ function render(): void {
         <div class="timeline-scroll" id="timeline-scroll">
           <div class="playhead" id="playhead-line" style="left:${84 + playhead * pxPerSecond}px;"></div>
           <div class="ruler" id="timeline-ruler" style="width:${trackWidth}px;">${rulerHtml}</div>
-          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Video</div>${videoItems}</div>
-          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Audio</div>${audioItems}</div>
-          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Música</div>${musicItems}</div>
-          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Imágenes</div>${imageItems}</div>
-          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Textos</div>${textItems}</div>
-          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label">Subtítulos</div>${subItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label"><span>Video</span><button class="track-add-btn" data-open-import="video" title="Importar video">+</button></div>${videoItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label"><span>Audio</span><button class="track-add-btn" data-open-import="audio" title="Importar audio">+</button></div>${audioItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label"><span>Música</span><button class="track-add-btn" data-open-import="music" title="Importar música">+</button></div>${musicItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label"><span>Imág.</span><button class="track-add-btn" data-open-import="image" title="Importar imagen">+</button></div>${imageItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label"><span>Textos</span></div>${textItems}</div>
+          <div class="track-row" style="width:${trackWidth}px;"><div class="track-label"><span>Subs</span><button class="track-add-btn" data-open-import="subtitle" title="Importar subtítulos .srt">+</button></div>${subItems}</div>
         </div>
       </section>
     </div>
     ${renderModalHtml}
+    ${importModalHtml}
     ${toastMsg ? `<div class="toast ${toastMsg.isError ? "error" : ""}">${escapeHtml(toastMsg.text)}</div>` : ""}
   `;
 
@@ -1112,13 +1275,162 @@ function bindEvents(): void {
     void bridge.splitClip(active.id, rel);
   });
 
+  document.getElementById("btn-open-import")?.addEventListener("click", () => openImportModal("video"));
+  document.getElementById("btn-media-open-import")?.addEventListener("click", () => openImportModal("library"));
+  document.querySelectorAll<HTMLButtonElement>("[data-open-import]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openImportModal(btn.dataset.openImport as ImportTarget);
+    });
+  });
+
+  document.getElementById("btn-close-import")?.addEventListener("click", () => {
+    importModalOpen = false;
+    render();
+  });
+
+  document.getElementById("inp-import-target")?.addEventListener("change", (ev) => {
+    const next = (ev.target as HTMLSelectElement).value as ImportTarget;
+    const defaults = defaultImportOptions(next);
+    importTarget = next;
+    importVolume = defaults.volume;
+    importLoop = defaults.loop;
+    importDuration = defaults.duration;
+    importAppendSrt = defaults.append;
+    render();
+  });
+
+  document.getElementById("inp-import-path")?.addEventListener("input", (ev) => {
+    importFilePath = (ev.target as HTMLInputElement).value;
+  });
+  document.getElementById("inp-import-start")?.addEventListener("input", (ev) => {
+    importStartAt = Number((ev.target as HTMLInputElement).value) || 0;
+  });
+  document.getElementById("inp-import-vol")?.addEventListener("input", (ev) => {
+    importVolume = Number((ev.target as HTMLInputElement).value);
+  });
+  document.getElementById("inp-import-loop")?.addEventListener("change", (ev) => {
+    importLoop = (ev.target as HTMLInputElement).checked;
+  });
+  document.getElementById("inp-import-dur")?.addEventListener("input", (ev) => {
+    importDuration = Number((ev.target as HTMLInputElement).value) || 3.0;
+  });
+  document.getElementById("inp-import-srt-mode")?.addEventListener("change", (ev) => {
+    importAppendSrt = (ev.target as HTMLSelectElement).value === "append";
+  });
+
+  document.getElementById("btn-pick-local")?.addEventListener("click", async () => {
+    try {
+      const picked = await bridge.pickLocalFile(getPickerKind(importTarget));
+      if (!picked.cancelled && picked.path) {
+        importFilePath = picked.path;
+        render();
+      }
+    } catch {
+      // toast already shown
+    }
+  });
+
+  document.getElementById("btn-confirm-import")?.addEventListener("click", async () => {
+    const fileInput = document.getElementById("inp-import-file") as HTMLInputElement | null;
+    const chosenFile = fileInput?.files?.[0] ?? null;
+    const trimmedPath = importFilePath.trim();
+
+    if (!chosenFile && !trimmedPath) {
+      showToast("Selecciona un archivo o indica una ruta local.", true);
+      return;
+    }
+
+    const nameToCheck = chosenFile ? chosenFile.name : trimmedPath;
+    const extErr = validateExtensionForTarget(nameToCheck, importTarget);
+    if (extErr) {
+      showToast(extErr, true);
+      return;
+    }
+
+    importBusy = true;
+    render();
+    try {
+      if (importTarget === "subtitle") {
+        if (chosenFile) {
+          const content = await chosenFile.text();
+          const res = await bridge.importSrt({ content, append: importAppendSrt });
+          showToast(`Subtítulos importados (${res.imported_count ?? 0} bloques).`);
+        } else {
+          const res = await bridge.importSrt({ file_path: trimmedPath, append: importAppendSrt });
+          showToast(`Subtítulos importados (${res.imported_count ?? 0} bloques).`);
+        }
+      } else {
+        const backendTarget = getBackendTarget(importTarget);
+        const opts = {
+          target: backendTarget,
+          start_at: Math.max(0, importStartAt),
+          duration: Math.max(0.2, importDuration),
+          volume: importTarget === "audio" || importTarget === "music" ? importVolume : undefined,
+          loop: importTarget === "music" || importTarget === "audio" ? importLoop : false,
+        };
+        if (chosenFile) {
+          await bridge.uploadMediaFile(chosenFile, opts);
+        } else {
+          await bridge.importMediaByPath({ file_path: trimmedPath, ...opts });
+        }
+        showToast("Archivo importado correctamente.");
+      }
+      importModalOpen = false;
+      importBusy = false;
+      render();
+    } catch {
+      importBusy = false;
+      render();
+    }
+  });
+
   document.getElementById("tab-props")?.addEventListener("click", () => {
     inspectorTab = "props";
+    render();
+  });
+  document.getElementById("tab-media")?.addEventListener("click", () => {
+    inspectorTab = "media";
     render();
   });
   document.getElementById("tab-subtitles")?.addEventListener("click", () => {
     inspectorTab = "subtitles";
     render();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-media-add]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const mediaId = btn.dataset.mediaAdd!;
+      const target = btn.dataset.mediaTarget as "video" | "audio" | "music" | "image";
+      const start = Number(playhead.toFixed(2));
+      try {
+        if (target === "video") {
+          await bridge.addClipFromMedia(mediaId);
+        } else if (target === "audio") {
+          await bridge.addAudioFromMedia(mediaId, {
+            track: "audio",
+            start_at: start,
+            volume: 1.0,
+            loop: false,
+          });
+        } else if (target === "music") {
+          await bridge.addAudioFromMedia(mediaId, {
+            track: "music",
+            start_at: start,
+            volume: 0.2,
+            loop: true,
+          });
+        } else if (target === "image") {
+          await bridge.addImageFromMedia(mediaId, {
+            start,
+            end: Number((start + 3.0).toFixed(2)),
+          });
+        }
+        showToast(`Recurso ${mediaId} añadido a la línea de tiempo.`);
+      } catch {
+        // toast already shown
+      }
+    });
   });
 
   // Arrastrar bordes (trim) y mover bloques directamente en el timeline

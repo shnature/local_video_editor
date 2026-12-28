@@ -898,16 +898,8 @@ def remove_text(project: Project, text_id: str) -> TextOverlay:
 # --- Subtítulos (SRT y configuración ASS) ---
 
 
-def import_srt(project: Project, srt_path: Path, append: bool = False) -> list[SubtitleItem]:
-    """Importa subtítulos desde un archivo .srt local de forma no destructiva."""
-    path = Path(srt_path)
-    if not path.is_file():
-        raise TimelineError(f"No se encontró el archivo de subtítulos: {path}")
-    try:
-        content = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise TimelineError(f"No se pudo leer el archivo SRT '{path}': {exc}") from exc
-
+def import_srt_content(project: Project, content: str, append: bool = False) -> list[SubtitleItem]:
+    """Importa subtítulos desde texto .srt validando formato con parse_srt."""
     parsed = parse_srt(content)
     if not append:
         project.subtitles.items = parsed
@@ -923,6 +915,19 @@ def import_srt(project: Project, srt_path: Path, append: bool = False) -> list[S
         added.append(cloned)
     project.subtitles.items.sort(key=lambda s: (s.start, s.end, s.id))
     return added
+
+
+def import_srt(project: Project, srt_path: Path, append: bool = False) -> list[SubtitleItem]:
+    """Importa subtítulos desde un archivo .srt local de forma no destructiva."""
+    path = Path(srt_path)
+    if not path.is_file():
+        raise TimelineError(f"No se encontró el archivo de subtítulos: {path}")
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise TimelineError(f"No se pudo leer el archivo SRT '{path}': {exc}") from exc
+
+    return import_srt_content(project, content, append=append)
 
 
 def export_srt(project: Project, srt_path: Path) -> Path:

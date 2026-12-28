@@ -25,7 +25,7 @@ export class EditorBridge {
     const inIframe = window.parent !== window;
     if (inIframe) {
       try {
-        const app = new App({ name: "videdit", version: "0.10.281226" }, {});
+        const app = new App({ name: "videdit", version: "0.11.281226" }, {});
         app.ontoolresult = (result: unknown) => {
           const r = result as { structuredContent?: EditorStatePayload };
           if (r?.structuredContent) {
@@ -124,7 +124,8 @@ export class EditorBridge {
   }
 
   private async restCall<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const resp = await fetch(path, {
+    const url = path.startsWith("http") ? path : `${this.mediaBaseUrl}${path}`;
+    const resp = await fetch(url, {
       method,
       headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -385,6 +386,119 @@ export class EditorBridge {
     }
     const res = await this.restCall<{ ok: boolean; job: RenderJob }>("GET", `/api/render/${jobId}`);
     return res.job;
+  }
+
+  async addClipFromMedia(mediaId: string, opts?: { duration?: number }): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("add_clip", { media_id: mediaId, ...(opts?.duration ? { duration: opts.duration } : {}) });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", "/api/clips", {
+        media_id: mediaId,
+        ...(opts?.duration ? { duration: opts.duration } : {}),
+      });
+      this.onState(state);
+    }
+  }
+
+  async addAudioFromMedia(
+    mediaId: string,
+    opts: { track: "audio" | "music"; start_at: number; volume: number; loop: boolean }
+  ): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("add_audio_clip", { media_id: mediaId, ...opts });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", "/api/audio", {
+        media_id: mediaId,
+        ...opts,
+      });
+      this.onState(state);
+    }
+  }
+
+  async addImageFromMedia(
+    mediaId: string,
+    opts: { start: number; end: number }
+  ): Promise<void> {
+    if (this.isMcpApp) {
+      await this.mcpCall("add_image_overlay", { media_id: mediaId, ...opts });
+    } else {
+      const state = await this.restCall<EditorStatePayload>("POST", "/api/images", {
+        media_id: mediaId,
+        ...opts,
+      });
+      this.onState(state);
+    }
+  }
+
+  async pickLocalFile(kind: string): Promise<{ cancelled: boolean; path: string | null }> {
+    const res = await this.restCall<{ ok: boolean; cancelled: boolean; path: string | null }>(
+      "POST",
+      "/api/system/pick-file",
+      { kind }
+    );
+    return { cancelled: res.cancelled, path: res.path };
+  }
+
+  async importMediaByPath(payload: {
+    file_path: string;
+    target: string;
+    start_at: number;
+    duration: number;
+    volume?: number;
+    loop: boolean;
+  }): Promise<EditorStatePayload> {
+    const state = await this.restCall<EditorStatePayload>("POST", "/api/media/import", payload);
+    this.onState(state);
+    return state;
+  }
+
+  async uploadMediaFile(
+    file: File,
+    opts: {
+      target: string;
+      start_at: number;
+      duration: number;
+      volume?: number;
+      loop: boolean;
+    }
+  ): Promise<EditorStatePayload> {
+    const params = new URLSearchParams({
+      filename: file.name,
+      target: opts.target,
+      start_at: String(opts.start_at),
+      duration: String(opts.duration),
+      loop: String(opts.loop),
+    });
+    if (opts.volume !== undefined) {
+      params.set("volume", String(opts.volume));
+    }
+    const resp = await fetch(`${this.mediaBaseUrl}/api/media/upload?${params.toString()}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      const detail = data?.detail || data?.error || `Error HTTP ${resp.status}`;
+      this.onToast(detail, true);
+      throw new Error(detail);
+    }
+    this.onState(data as EditorStatePayload);
+    return data as EditorStatePayload;
+  }
+
+  async importSrt(payload: {
+    file_path?: string;
+    content?: string;
+    append: boolean;
+  }): Promise<EditorStatePayload & { imported_count?: number }> {
+    const state = await this.restCall<EditorStatePayload & { imported_count?: number }>(
+      "POST",
+      "/api/subtitles/import",
+      payload
+    );
+    this.onState(state);
+    return state;
   }
 
   async exportSrtFile(outputPath: string): Promise<{ output_path: string; count: number }> {
