@@ -1,6 +1,6 @@
 {
   "name": "videdit-ui",
-  "version": "0.9.281226",
+  "version": "0.10.281226",
   "private": true,
   "type": "module",
   "scripts": {
