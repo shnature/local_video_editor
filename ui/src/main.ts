@@ -1,6 +1,7 @@
 import "./styles.css";
 import { AudioTrackPool } from "./audio_sync";
 import { EditorBridge } from "./bridge";
+import { computeDragResult, type DragMode, type DragResult, type DragTarget } from "./timeline_drag";
 import { applyPendingVideoSeek, formatVideoError, syncVideoElement } from "./video_sync";
 import type {
   ClipSummary,
@@ -20,11 +21,13 @@ let playhead = 0;
 let isPlaying = false;
 let showSafeZones = true;
 let inspectorOpen = false;
+let inspectorTab: "props" | "subtitles" = "props";
 let mediaErrorMsg: string | null = null;
 let pxPerSecond = 90;
 let rafId: number | null = null;
 let lastFrameTs = 0;
 let renderModalOpen = false;
+let exportSrtAlso = false;
 let activeJob: RenderJob | null = null;
 let toastTimer: number | null = null;
 let toastMsg: { text: string; isError: boolean } | null = null;
@@ -310,17 +313,101 @@ function escapeHtml(str: string): string {
 function renderInspector(): string {
   if (!state?.project || !state.summary) return "";
   const proj = state.project;
-  const fontOptions = (state.fonts?.system ?? ["Segoe UI"])
-    .concat(state.fonts?.custom ?? [])
+  const allFonts = (state.fonts?.system ?? ["Segoe UI"]).concat(state.fonts?.custom ?? []);
+  const fontOptions = allFonts
     .map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`)
     .join("");
+  const subFontOptions =
+    `<option value="" ${!proj.subtitles.font ? "selected" : ""}>Por defecto del preset</option>` +
+    allFonts
+      .map(
+        (f) =>
+          `<option value="${escapeHtml(f)}" ${proj.subtitles.font === f ? "selected" : ""}>${escapeHtml(f)}</option>`
+      )
+      .join("");
 
   const closeBtn = `<button id="btn-close-inspector" class="narrow-only" title="Cerrar inspector">✕</button>`;
+  const tabsHtml = `
+    <div class="inspector-tabs">
+      <button id="tab-props" class="inspector-tab ${inspectorTab === "props" ? "active" : ""}">Propiedades</button>
+      <button id="tab-subtitles" class="inspector-tab ${inspectorTab === "subtitles" ? "active" : ""}">Subtítulos (${proj.subtitles.items.length})</button>
+      ${closeBtn}
+    </div>
+  `;
+
+  if (inspectorTab === "subtitles") {
+    const orderedSubs = [...proj.subtitles.items].sort((a, b) => a.start - b.start || a.end - b.end);
+    const listHtml =
+      orderedSubs.length === 0
+        ? `<p class="hint-text">No hay subtítulos todavía. Usa «+ Nuevo en cabezal» para añadir el primero.</p>`
+        : `<div class="subtitle-list">
+            ${orderedSubs
+              .map((sub, idx) => {
+                const isActive = selection.kind === "subtitle" && selection.id === sub.id;
+                return `
+                  <div class="subtitle-row ${isActive ? "active-sub" : ""}" data-sub-row="${sub.id}">
+                    <div class="subtitle-row-head">
+                      <span>#${idx + 1} · ${sub.id}</span>
+                      <div class="mini-actions">
+                        <button class="mini-btn" data-sub-jump="${sub.start}" title="Ir a este subtítulo">▶</button>
+                        <button class="mini-btn primary" data-sub-save="${sub.id}" title="Guardar cambios">Guardar</button>
+                        <button class="mini-btn danger" data-sub-del="${sub.id}" title="Eliminar subtítulo">✕</button>
+                      </div>
+                    </div>
+                    <div class="field-row">
+                      <div class="field"><label>Inicio (s)</label><input type="number" step="0.05" min="0" data-sub-start="${sub.id}" value="${sub.start}" /></div>
+                      <div class="field"><label>Fin (s)</label><input type="number" step="0.05" min="0.1" data-sub-end="${sub.id}" value="${sub.end}" /></div>
+                    </div>
+                    <textarea rows="2" data-sub-text="${sub.id}">${escapeHtml(sub.text)}</textarea>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>`;
+
+    return `
+      <aside class="inspector">
+        ${tabsHtml}
+        <div class="inspector-header"><h3>Estilo global de subtítulos</h3></div>
+        <div class="field-row">
+          <div class="field">
+            <label>Estilo</label>
+            <select id="inp-sub-preset">
+              <option value="youtube_classic" ${proj.subtitles.style_preset === "youtube_classic" ? "selected" : ""}>Clásico YouTube</option>
+              <option value="reels_bold" ${proj.subtitles.style_preset === "reels_bold" ? "selected" : ""}>Estilo Reels</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Quemar en MP4</label>
+            <select id="inp-sub-burn">
+              <option value="true" ${proj.subtitles.burn_in ? "selected" : ""}>Sí (hardsub)</option>
+              <option value="false" ${!proj.subtitles.burn_in ? "selected" : ""}>No</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Fuente global</label>
+          <select id="inp-sub-font">${subFontOptions}</select>
+        </div>
+        <div class="inspector-actions">
+          <button id="btn-save-sub-style">Actualizar estilo</button>
+          <button id="btn-quick-sub" class="primary">+ Nuevo en cabezal</button>
+        </div>
+        <hr style="border-color:var(--border-color);width:100%;margin:4px 0;" />
+        ${listHtml}
+      </aside>
+    `;
+  }
 
   if (selection.kind === "clip") {
     const selId = selection.id;
     const clip = proj.video_track.find((c) => c.id === selId);
-    if (!clip) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento en la línea de tiempo.</p></aside>`;
+    if (!clip) return `<aside class="inspector">${tabsHtml}<p>Selecciona un elemento en la línea de tiempo.</p></aside>`;
+    const asset = proj.media[clip.media_id];
+    const maxDurHint =
+      asset?.type === "video" && asset.duration != null
+        ? `Duración clip: ${(clip.source_out - clip.source_in).toFixed(2)}s · Archivo: ${asset.duration.toFixed(2)}s`
+        : `Duración clip: ${(clip.source_out - clip.source_in).toFixed(2)}s · Imagen (libre)`;
     const idx = proj.video_track.findIndex((c) => c.id === clip.id);
     const isLast = idx === proj.video_track.length - 1;
     const transType = clip.transition_out?.type ?? "";
@@ -328,10 +415,12 @@ function renderInspector(): string {
 
     return `
       <aside class="inspector">
-        <div class="inspector-header"><h3>Clip ${clip.id} (${clip.media_id})</h3>${closeBtn}</div>
+        ${tabsHtml}
+        <div class="inspector-header"><h3>Clip ${clip.id} (${clip.media_id})</h3></div>
+        <p class="hint-text">${maxDurHint}</p>
         <div class="field-row">
-          <div class="field"><label>Inicio origen (s)</label><input id="inp-in" type="number" step="0.1" min="0" value="${clip.source_in}" /></div>
-          <div class="field"><label>Fin origen (s)</label><input id="inp-out" type="number" step="0.1" min="0.1" value="${clip.source_out}" /></div>
+          <div class="field"><label>Inicio origen (s)</label><input id="inp-in" type="number" step="0.05" min="0" value="${clip.source_in}" /></div>
+          <div class="field"><label>Fin origen (s)</label><input id="inp-out" type="number" step="0.05" min="0.1" value="${clip.source_out}" /></div>
         </div>
         <div class="field">
           <label>Modo de encuadre</label>
@@ -386,12 +475,19 @@ function renderInspector(): string {
   if (selection.kind === "audio") {
     const selId = selection.id;
     const ac = proj.audio_track.find((a) => a.id === selId);
-    if (!ac) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento.</p></aside>`;
+    if (!ac) return `<aside class="inspector">${tabsHtml}<p>Selecciona un elemento.</p></aside>`;
     const trackVal = ac.track ?? "audio";
     const loopVal = Boolean(ac.loop);
+    const asset = proj.media[ac.media_id];
+    const audioDurHint =
+      asset?.duration != null
+        ? `Duración clip: ${(ac.source_out - ac.source_in).toFixed(2)}s · Archivo: ${asset.duration.toFixed(2)}s`
+        : `Duración clip: ${(ac.source_out - ac.source_in).toFixed(2)}s`;
     return `
       <aside class="inspector">
-        <div class="inspector-header"><h3>${trackVal === "music" ? "Música" : "Audio"} ${ac.id} (${ac.media_id})</h3>${closeBtn}</div>
+        ${tabsHtml}
+        <div class="inspector-header"><h3>${trackVal === "music" ? "Música" : "Audio"} ${ac.id} (${ac.media_id})</h3></div>
+        <p class="hint-text">${audioDurHint}</p>
         <div class="field-row">
           <div class="field">
             <label>Carril</label>
@@ -409,7 +505,11 @@ function renderInspector(): string {
           </div>
         </div>
         <div class="field-row">
-          <div class="field"><label>Inicio timeline (s)</label><input id="inp-a-start" type="number" step="0.1" min="0" value="${ac.start_at}" /></div>
+          <div class="field"><label>Inicio origen (s)</label><input id="inp-a-in" type="number" step="0.05" min="0" value="${ac.source_in}" /></div>
+          <div class="field"><label>Fin origen (s)</label><input id="inp-a-out" type="number" step="0.05" min="0.1" value="${ac.source_out}" /></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Inicio timeline (s)</label><input id="inp-a-start" type="number" step="0.05" min="0" value="${ac.start_at}" /></div>
           <div class="field"><label>Volumen</label><input id="inp-a-vol" type="number" step="0.05" min="0" max="2" value="${ac.volume}" /></div>
         </div>
         <div class="field">
@@ -434,10 +534,11 @@ function renderInspector(): string {
   if (selection.kind === "image") {
     const selId = selection.id;
     const img = (proj.image_track ?? []).find((i) => i.id === selId);
-    if (!img) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento.</p></aside>`;
+    if (!img) return `<aside class="inspector">${tabsHtml}<p>Selecciona un elemento.</p></aside>`;
     return `
       <aside class="inspector">
-        <div class="inspector-header"><h3>Imagen ${img.id} (${img.media_id})</h3>${closeBtn}</div>
+        ${tabsHtml}
+        <div class="inspector-header"><h3>Imagen ${img.id} (${img.media_id})</h3></div>
         <div class="field-row">
           <div class="field"><label>Inicio (s)</label><input id="inp-i-start" type="number" step="0.1" min="0" value="${img.start}" /></div>
           <div class="field"><label>Fin (s)</label><input id="inp-i-end" type="number" step="0.1" min="0.1" value="${img.end}" /></div>
@@ -469,10 +570,11 @@ function renderInspector(): string {
   if (selection.kind === "text") {
     const selId = selection.id;
     const ov = proj.text_track.find((t) => t.id === selId);
-    if (!ov) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento.</p></aside>`;
+    if (!ov) return `<aside class="inspector">${tabsHtml}<p>Selecciona un elemento.</p></aside>`;
     return `
       <aside class="inspector">
-        <div class="inspector-header"><h3>Texto ${ov.id}</h3>${closeBtn}</div>
+        ${tabsHtml}
+        <div class="inspector-header"><h3>Texto ${ov.id}</h3></div>
         <div class="field"><label>Contenido</label><textarea id="inp-t-text" rows="2">${escapeHtml(ov.text)}</textarea></div>
         <div class="field-row">
           <div class="field"><label>Inicio (s)</label><input id="inp-t-start" type="number" step="0.1" min="0" value="${ov.start}" /></div>
@@ -502,14 +604,15 @@ function renderInspector(): string {
   if (selection.kind === "subtitle") {
     const selId = selection.id;
     const sub = proj.subtitles.items.find((s) => s.id === selId);
-    if (!sub) return `<aside class="inspector"><div class="inspector-header"><h3>Inspector</h3>${closeBtn}</div><p>Selecciona un elemento.</p></aside>`;
+    if (!sub) return `<aside class="inspector">${tabsHtml}<p>Selecciona un elemento.</p></aside>`;
     return `
       <aside class="inspector">
-        <div class="inspector-header"><h3>Subtítulo ${sub.id}</h3>${closeBtn}</div>
+        ${tabsHtml}
+        <div class="inspector-header"><h3>Subtítulo ${sub.id}</h3></div>
         <div class="field"><label>Texto</label><textarea id="inp-s-text" rows="2">${escapeHtml(sub.text)}</textarea></div>
         <div class="field-row">
-          <div class="field"><label>Inicio (s)</label><input id="inp-s-start" type="number" step="0.1" min="0" value="${sub.start}" /></div>
-          <div class="field"><label>Fin (s)</label><input id="inp-s-end" type="number" step="0.1" min="0.1" value="${sub.end}" /></div>
+          <div class="field"><label>Inicio (s)</label><input id="inp-s-start" type="number" step="0.05" min="0" value="${sub.start}" /></div>
+          <div class="field"><label>Fin (s)</label><input id="inp-s-end" type="number" step="0.05" min="0.1" value="${sub.end}" /></div>
         </div>
         <div class="inspector-actions">
           <button id="btn-save-sub" class="primary">Aplicar</button>
@@ -522,13 +625,18 @@ function renderInspector(): string {
   // Sin selección: propiedades globales de subtítulos y acciones rápidas
   return `
     <aside class="inspector">
-      <div class="inspector-header"><h3>Propiedades del proyecto</h3>${closeBtn}</div>
+      ${tabsHtml}
+      <div class="inspector-header"><h3>Propiedades del proyecto</h3></div>
       <div class="field">
         <label>Estilo global de subtítulos</label>
         <select id="inp-sub-preset">
           <option value="youtube_classic" ${proj.subtitles.style_preset === "youtube_classic" ? "selected" : ""}>Clásico YouTube</option>
           <option value="reels_bold" ${proj.subtitles.style_preset === "reels_bold" ? "selected" : ""}>Estilo Reels (negrita)</option>
         </select>
+      </div>
+      <div class="field">
+        <label>Fuente global de subtítulos</label>
+        <select id="inp-sub-font">${subFontOptions}</select>
       </div>
       <div class="field">
         <label>Quemar subtítulos en MP4</label>
@@ -544,8 +652,8 @@ function renderInspector(): string {
         <button id="btn-quick-text">+ Añadir texto</button>
         <button id="btn-quick-sub">+ Añadir subtítulo</button>
       </div>
-      <p style="color:var(--text-secondary);font-size:11px;margin:4px 0 0;">
-        Haz clic en cualquier bloque de la línea de tiempo para editar sus propiedades.
+      <p class="hint-text">
+        Arrastra los bordes de cualquier bloque en la línea de tiempo para alargar o acortar, o haz clic para editarlo.
       </p>
     </aside>
   `;
@@ -593,9 +701,11 @@ function render(): void {
         ? `<span class="trans-badge" title="${c.transition_out.type}">✦ ${c.transition_out.duration}s</span>`
         : "";
       return `<div class="track-item clip ${sel}" data-kind="clip" data-id="${c.id}" style="left:${left}px;width:${width}px;">
+        <div class="resize-handle left" data-drag-mode="trim-left" title="Arrastrar para recortar inicio"></div>
         <img src="${thumb}" alt="" onerror="this.style.display='none'" />
         <span>${c.id} (${c.duration.toFixed(1)}s)</span>
         ${transBadge}
+        <div class="resize-handle right" data-drag-mode="trim-right" title="Arrastrar para alargar o acortar"></div>
       </div>`;
     })
     .join("");
@@ -607,8 +717,13 @@ function render(): void {
     const width = Math.max(24, dur * pxPerSecond);
     const sel = selection.kind === "audio" && selection.id === a.id ? "selected" : "";
     const loopTag = a.loop ? " ↻" : "";
-    return `<div class="track-item ${cls} ${sel}" data-kind="audio" data-id="${a.id}" style="left:${left}px;width:${width}px;">
+    const rightHandle = a.loop
+      ? ""
+      : `<div class="resize-handle right" data-drag-mode="trim-right" title="Arrastrar para alargar o acortar"></div>`;
+    return `<div class="track-item draggable ${cls} ${sel}" data-kind="audio" data-id="${a.id}" style="left:${left}px;width:${width}px;">
+      <div class="resize-handle left" data-drag-mode="trim-left" title="Arrastrar para recortar inicio"></div>
       <span>${icon} ${a.id} (${Math.round(a.volume * 100)}%)${loopTag}</span>
+      ${rightHandle}
     </div>`;
   };
   const audioItems = proj.audio_track
@@ -627,9 +742,11 @@ function render(): void {
       const width = Math.max(28, (img.end - img.start) * pxPerSecond);
       const sel = selection.kind === "image" && selection.id === img.id ? "selected" : "";
       const thumb = bridge.thumbnailUrl(img.media_id);
-      return `<div class="track-item image ${sel}" data-kind="image" data-id="${img.id}" style="left:${left}px;width:${width}px;">
+      return `<div class="track-item draggable image ${sel}" data-kind="image" data-id="${img.id}" style="left:${left}px;width:${width}px;">
+        <div class="resize-handle left" data-drag-mode="trim-left" title="Arrastrar para ajustar inicio"></div>
         <img src="${thumb}" alt="" onerror="this.style.display='none'" />
         <span>IMG ${img.id}</span>
+        <div class="resize-handle right" data-drag-mode="trim-right" title="Arrastrar para ajustar fin"></div>
       </div>`;
     })
     .join("");
@@ -640,8 +757,10 @@ function render(): void {
       const left = t.start * pxPerSecond;
       const width = Math.max(24, (t.end - t.start) * pxPerSecond);
       const sel = selection.kind === "text" && selection.id === t.id ? "selected" : "";
-      return `<div class="track-item text ${sel}" data-kind="text" data-id="${t.id}" style="left:${left}px;width:${width}px;">
+      return `<div class="track-item draggable text ${sel}" data-kind="text" data-id="${t.id}" style="left:${left}px;width:${width}px;">
+        <div class="resize-handle left" data-drag-mode="trim-left" title="Arrastrar para ajustar inicio"></div>
         <span>T ${escapeHtml(t.text)}</span>
+        <div class="resize-handle right" data-drag-mode="trim-right" title="Arrastrar para ajustar fin"></div>
       </div>`;
     })
     .join("");
@@ -652,8 +771,10 @@ function render(): void {
       const left = s.start * pxPerSecond;
       const width = Math.max(24, (s.end - s.start) * pxPerSecond);
       const sel = selection.kind === "subtitle" && selection.id === s.id ? "selected" : "";
-      return `<div class="track-item subtitle ${sel}" data-kind="subtitle" data-id="${s.id}" style="left:${left}px;width:${width}px;">
+      return `<div class="track-item draggable subtitle ${sel}" data-kind="subtitle" data-id="${s.id}" style="left:${left}px;width:${width}px;">
+        <div class="resize-handle left" data-drag-mode="trim-left" title="Arrastrar para ajustar inicio"></div>
         <span>CC ${escapeHtml(s.text)}</span>
+        <div class="resize-handle right" data-drag-mode="trim-right" title="Arrastrar para ajustar fin"></div>
       </div>`;
     })
     .join("");
@@ -669,10 +790,25 @@ function render(): void {
 
   const stageClass = isVertical ? "vertical" : "landscape";
 
+  const hasSubs = proj.subtitles.items.length > 0;
+  const formatLabel = isVertical ? "Instagram Reels (9:16)" : "YouTube (16:9)";
+  const subsLabel = hasSubs
+    ? proj.subtitles.burn_in
+      ? `${proj.subtitles.items.length} (quemados en video)`
+      : `${proj.subtitles.items.length} (sin quemar)`
+    : "Sin subtítulos";
+
   const renderModalHtml = renderModalOpen
     ? `<div class="render-modal">
         <div class="render-card">
-          <h3 style="margin:0;">Exportar video MP4</h3>
+          <h3 style="margin:0;">Exportar trabajo terminado</h3>
+          <div class="export-summary">
+            <div><span>Formato:</span> <strong>${formatLabel}</strong></div>
+            <div><span>Resolución:</span> <strong>${proj.settings.width}×${proj.settings.height} @ ${proj.settings.fps} fps</strong></div>
+            <div><span>Duración:</span> <strong>${fmtTime(summary.total_duration)}</strong></div>
+            <div><span>Clips:</span> <strong>${summary.clip_count} video · ${summary.audio_clip_count} audio/música</strong></div>
+            <div style="grid-column: 1 / -1;"><span>Subtítulos:</span> <strong>${subsLabel}</strong></div>
+          </div>
           <div class="field">
             <label>Archivo de salida (.mp4)</label>
             <input id="inp-render-out" type="text" value="${escapeHtml(
@@ -680,7 +816,7 @@ function render(): void {
             )}" />
           </div>
           <div class="field">
-            <label>Calidad</label>
+            <label>Calidad de exportación</label>
             <select id="inp-render-quality">
               <option value="draft">Borrador rápido (draft)</option>
               <option value="standard" selected>Estándar (recomendado)</option>
@@ -688,21 +824,62 @@ function render(): void {
             </select>
           </div>
           ${
+            hasSubs
+              ? `<label class="checkbox-row">
+                  <input id="inp-export-srt" type="checkbox" ${exportSrtAlso ? "checked" : ""} />
+                  Exportar también archivo .srt junto al video
+                </label>`
+              : ""
+          }
+          ${
+            activeJob?.status === "running"
+              ? `<div class="export-progress"><div class="export-progress-bar"></div></div>`
+              : ""
+          }
+          ${
             activeJob
               ? `<div style="font-size:12px;color:${
                   activeJob.status === "failed" ? "var(--danger)" : "var(--accent-green)"
                 };">
-                  Estado: <strong>${activeJob.status}</strong>
+                  Estado: <strong>${
+                    activeJob.status === "running"
+                      ? "Renderizando…"
+                      : activeJob.status === "completed"
+                        ? "Completado"
+                        : "Error"
+                  }</strong>
                   ${activeJob.error ? `<br/>${escapeHtml(activeJob.error)}` : ""}
-                  ${activeJob.status === "completed" ? `<br/>Guardado en: ${escapeHtml(activeJob.output_path)}` : ""}
+                  ${
+                    activeJob.status === "completed"
+                      ? `<br/>Guardado en: <code>${escapeHtml(activeJob.output_path)}</code>${
+                          activeJob.duration != null
+                            ? ` (${activeJob.width}×${activeJob.height}, ${activeJob.duration.toFixed(2)}s)`
+                            : ""
+                        }`
+                      : ""
+                  }
                 </div>`
               : ""
           }
-          <div class="inspector-actions" style="justify-content:flex-end;">
-            <button id="btn-close-render">Cerrar</button>
-            <button id="btn-start-render" class="primary" ${activeJob?.status === "running" ? "disabled" : ""}>
-              ${activeJob?.status === "running" ? "Renderizando…" : "Exportar MP4"}
-            </button>
+          <div class="inspector-actions" style="justify-content:space-between;align-items:center;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${
+                activeJob?.status === "completed"
+                  ? `<a class="btn-link primary" href="${bridge.renderDownloadUrl(activeJob.job_id)}" download>⬇ Descargar MP4</a>`
+                  : ""
+              }
+              ${
+                hasSubs
+                  ? `<a class="btn-link" href="${bridge.srtDownloadUrl()}" download>⬇ Descargar .srt</a>`
+                  : ""
+              }
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button id="btn-close-render">Cerrar</button>
+              <button id="btn-start-render" class="primary" ${activeJob?.status === "running" ? "disabled" : ""}>
+                ${activeJob?.status === "running" ? "Renderizando…" : "Exportar MP4"}
+              </button>
+            </div>
           </div>
         </div>
       </div>`
@@ -832,12 +1009,25 @@ function bindEvents(): void {
     render();
   });
 
+  document.getElementById("inp-export-srt")?.addEventListener("change", (ev) => {
+    exportSrtAlso = (ev.target as HTMLInputElement).checked;
+  });
+
   document.getElementById("btn-start-render")?.addEventListener("click", async () => {
     const out = (document.getElementById("inp-render-out") as HTMLInputElement).value.trim();
     const q = (document.getElementById("inp-render-quality") as HTMLSelectElement).value;
     if (!out) return;
     try {
       activeJob = await bridge.startRender(out, q);
+      if (exportSrtAlso && (state?.project?.subtitles.items.length ?? 0) > 0) {
+        const srtOut = out.replace(/\.mp4$/i, "") + ".srt";
+        try {
+          const srtRes = await bridge.exportSrtFile(srtOut);
+          showToast(`Subtítulos guardados en ${srtRes.output_path}`);
+        } catch {
+          // toast already shown
+        }
+      }
       render();
       const poll = window.setInterval(async () => {
         if (!activeJob) return window.clearInterval(poll);
@@ -880,13 +1070,187 @@ function bindEvents(): void {
     void bridge.splitClip(active.id, rel);
   });
 
-  document.querySelectorAll<HTMLElement>(".track-item").forEach((el) => {
-    el.addEventListener("click", () => {
-      const kind = el.dataset.kind as Selection["kind"];
-      const id = el.dataset.id!;
-      selection = { kind, id } as Selection;
-      if (window.innerWidth <= 760) inspectorOpen = true;
+  document.getElementById("tab-props")?.addEventListener("click", () => {
+    inspectorTab = "props";
+    render();
+  });
+  document.getElementById("tab-subtitles")?.addEventListener("click", () => {
+    inspectorTab = "subtitles";
+    render();
+  });
+
+  // Arrastrar bordes (trim) y mover bloques directamente en el timeline
+  function buildDragTarget(kind: DragTarget["kind"], id: string): DragTarget | null {
+    if (!state?.project || !state.summary) return null;
+    const proj = state.project;
+    const totalDur = Math.max(state.summary.total_duration, 1);
+
+    if (kind === "clip") {
+      const c = state.summary.clips.find((item) => item.id === id);
+      if (!c) return null;
+      const asset = proj.media[c.media_id];
+      const maxDur = asset?.type === "video" ? asset.duration : null;
+      return {
+        kind: "clip",
+        id,
+        timelineStart: c.timeline_start,
+        duration: c.duration,
+        sourceIn: c.source_in,
+        sourceOut: c.source_out,
+        maxSourceDuration: maxDur,
+        minDuration: Math.max(0.1, c.fade_in + c.fade_out + 0.05),
+      };
+    }
+
+    if (kind === "audio") {
+      const a = proj.audio_track.find((item) => item.id === id);
+      if (!a) return null;
+      const asset = proj.media[a.media_id];
+      const dur = a.loop ? Math.max(0.5, totalDur - a.start_at) : a.source_out - a.source_in;
+      return {
+        kind: "audio",
+        id,
+        timelineStart: a.start_at,
+        duration: dur,
+        sourceIn: a.source_in,
+        sourceOut: a.source_out,
+        maxSourceDuration: asset?.duration ?? null,
+        loop: Boolean(a.loop),
+      };
+    }
+
+    if (kind === "image") {
+      const img = (proj.image_track ?? []).find((item) => item.id === id);
+      if (!img) return null;
+      return { kind: "image", id, timelineStart: img.start, duration: img.end - img.start };
+    }
+
+    if (kind === "text") {
+      const t = proj.text_track.find((item) => item.id === id);
+      if (!t) return null;
+      return { kind: "text", id, timelineStart: t.start, duration: t.end - t.start };
+    }
+
+    if (kind === "subtitle") {
+      const s = proj.subtitles.items.find((item) => item.id === id);
+      if (!s) return null;
+      return { kind: "subtitle", id, timelineStart: s.start, duration: s.end - s.start };
+    }
+
+    return null;
+  }
+
+  async function commitDragPatch(kind: DragTarget["kind"], id: string, patch: Record<string, number>): Promise<void> {
+    try {
+      if (kind === "clip") await bridge.updateClip(id, patch);
+      else if (kind === "audio") await bridge.updateAudio(id, patch);
+      else if (kind === "image") await bridge.updateImage(id, patch);
+      else if (kind === "text") await bridge.updateText(id, patch);
+      else if (kind === "subtitle") await bridge.updateSubtitle(id, patch);
+    } catch {
+      // Restaurar el DOM al estado real del proyecto si el backend rechazó la operación
       render();
+    }
+  }
+
+  document.querySelectorAll<HTMLElement>(".track-item").forEach((el) => {
+    el.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      const kind = el.dataset.kind as DragTarget["kind"];
+      const id = el.dataset.id!;
+      const handleEl = (ev.target as HTMLElement).closest<HTMLElement>(".resize-handle");
+      let mode: DragMode | null = null;
+      if (handleEl) {
+        mode = handleEl.dataset.dragMode as DragMode;
+      } else if (kind !== "clip") {
+        mode = "move";
+      }
+
+      const target = buildDragTarget(kind, id);
+      const startX = ev.clientX;
+      let moved = false;
+      let lastRes: DragResult | null = null;
+      let badge: HTMLDivElement | null = null;
+
+      const onMove = (moveEv: PointerEvent) => {
+        if (!mode || !target) return;
+        const dx = moveEv.clientX - startX;
+        if (!moved && Math.abs(dx) < 3) return;
+        moved = true;
+        el.classList.add("dragging");
+
+        const deltaSec = dx / pxPerSecond;
+        lastRes = computeDragResult(target, mode, deltaSec);
+        el.style.left = `${lastRes.visualStart * pxPerSecond}px`;
+        el.style.width = `${Math.max(24, lastRes.visualDuration * pxPerSecond)}px`;
+
+        if (!badge) {
+          badge = document.createElement("div");
+          badge.className = "drag-badge";
+          document.body.appendChild(badge);
+        }
+        badge.textContent = lastRes.label;
+        badge.style.left = `${Math.min(window.innerWidth - 160, moveEv.clientX + 12)}px`;
+        badge.style.top = `${Math.max(8, moveEv.clientY - 28)}px`;
+      };
+
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        el.classList.remove("dragging");
+        badge?.remove();
+
+        if (!moved) {
+          selection = { kind, id } as Selection;
+          inspectorTab = "props";
+          if (window.innerWidth <= 760) inspectorOpen = true;
+          render();
+          return;
+        }
+
+        if (lastRes?.changed) {
+          selection = { kind, id } as Selection;
+          void commitDragPatch(kind, id, lastRes.patch);
+        } else {
+          render();
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+  });
+
+  // Lista completa de subtítulos (pestaña Subtítulos)
+  document.querySelectorAll<HTMLButtonElement>("[data-sub-jump]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      playhead = Number(btn.dataset.subJump ?? 0);
+      updatePlayheadVisuals();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-sub-save]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const subId = btn.dataset.subSave!;
+      const startEl = document.querySelector<HTMLInputElement>(`[data-sub-start="${subId}"]`);
+      const endEl = document.querySelector<HTMLInputElement>(`[data-sub-end="${subId}"]`);
+      const textEl = document.querySelector<HTMLTextAreaElement>(`[data-sub-text="${subId}"]`);
+      if (!startEl || !endEl || !textEl) return;
+      void bridge.updateSubtitle(subId, {
+        start: Number(startEl.value),
+        end: Number(endEl.value),
+        text: textEl.value,
+      });
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-sub-del]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const subId = btn.dataset.subDel!;
+      if (selection.kind === "subtitle" && selection.id === subId) {
+        selection = { kind: "none" };
+      }
+      void bridge.removeSubtitle(subId);
     });
   });
 
@@ -925,6 +1289,8 @@ function bindEvents(): void {
       void bridge.updateAudio(audioId, {
         track: (document.getElementById("inp-a-track") as HTMLSelectElement).value,
         loop: (document.getElementById("inp-a-loop") as HTMLSelectElement).value === "true",
+        source_in: Number((document.getElementById("inp-a-in") as HTMLInputElement).value),
+        source_out: Number((document.getElementById("inp-a-out") as HTMLInputElement).value),
         start_at: Number((document.getElementById("inp-a-start") as HTMLInputElement).value),
         volume: Number((document.getElementById("inp-a-vol") as HTMLInputElement).value),
         muted: (document.getElementById("inp-a-muted") as HTMLSelectElement).value === "true",
@@ -993,10 +1359,15 @@ function bindEvents(): void {
   }
 
   document.getElementById("btn-save-sub-style")?.addEventListener("click", () => {
-    void bridge.setSubtitleStyle({
+    const fontVal = (document.getElementById("inp-sub-font") as HTMLSelectElement | null)?.value ?? "";
+    const payload: Record<string, unknown> = {
       style_preset: (document.getElementById("inp-sub-preset") as HTMLSelectElement).value,
       burn_in: (document.getElementById("inp-sub-burn") as HTMLSelectElement).value === "true",
-    });
+    };
+    if (fontVal.trim()) {
+      payload.font = fontVal.trim();
+    }
+    void bridge.setSubtitleStyle(payload);
   });
 
   document.getElementById("btn-quick-text")?.addEventListener("click", () => {

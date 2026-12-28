@@ -449,3 +449,28 @@ Registro cronológico y detallado de todos los cambios realizados a nivel de có
 - `.venv\Scripts\pytest.exe -v` → **39 passed in 18.97s, 0 warnings**.
 - `.venv\Scripts\python.exe -m videdit.cli install-plugin` → plugin actualizado localmente.
 - Pendiente aprobación del usuario para commit/push en rama y merge a `main`.
+
+
+---
+
+## 2026-12-28 — Spec 009: Edición manual en timeline, subtítulos y exportación (`v0.9.281226`)
+
+### Archivos creados
+- `specs/009_manual_editing_and_export/spec.md`, `PLAN.md`, `VALIDATION.md` — Documentación SDD completa de la Spec 009.
+- `ui/src/timeline_drag.ts` — Lógica pura de arrastre y recorte (`computeDragResult`) para clips de video, audio, música (con soporte `loop=true`), imágenes, textos y subtítulos.
+- `ui/src/timeline_drag.test.ts` — Pruebas unitarias en Node (`node --test`) cubriendo los límites y modos de arrastre.
+- `tests/test_phase9_manual_editing_and_export.py` — Pruebas de integración REST para recorte de video/audio/subtítulos, estilo global con fuente, descarga/exportación `.srt` y descarga de MP4 renderizado.
+
+### Archivos modificados
+- `src/videdit/server/app.py` — Añadidos endpoints `GET /api/render/{job_id}/download`, `GET /api/subtitles/export.srt` y `POST /api/subtitles/export` (`ExportSrtPayload`).
+- `ui/src/bridge.ts` — Añadidos `renderDownloadUrl`, `srtDownloadUrl`, `exportSrtFile` y versión `0.9.281226`.
+- `ui/src/main.ts`, `ui/src/styles.css` — Añadidos tiradores de recorte y desplazamiento en timeline con badge flotante en vivo, campos `source_in`/`source_out` en inspector de Audio/Música, pestaña dedicada `Subtítulos (N)` con lista cronológica editable y selector de fuente global, y modal de exportación mejorado con resumen del proyecto, progreso, exportación opcional de `.srt` y botones de descarga directa MP4/SRT.
+- `src/videdit/ui_dist/index.html` — Recompilado (`523.17 kB`).
+- `pyproject.toml`, `src/videdit/__init__.py`, `ui/package.json` — Versión `0.9.281226`.
+- `MEMORY.md` — Actualizado estado tras merge de Spec 008 y validación de Spec 009.
+
+### Verificación
+- `npm --prefix ui run build` → compilado `src/videdit/ui_dist/index.html` (`523.17 kB`, 0 errores TS).
+- `node --test --experimental-strip-types ui/src/audio_sync.test.ts ui/src/timeline_drag.test.ts` → **10 passed, 0 failed**.
+- `uv run --no-sync pytest` → **42 passed, 0 failed** (39 existentes + 3 nuevos en `test_phase9_manual_editing_and_export.py`).
+- Pendiente aprobación del usuario para comitear/pushear en rama `spec/009-manual-editing-and-export` y mergear a `main`.

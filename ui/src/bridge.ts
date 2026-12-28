@@ -25,7 +25,7 @@ export class EditorBridge {
     const inIframe = window.parent !== window;
     if (inIframe) {
       try {
-        const app = new App({ name: "videdit", version: "0.8.261226" }, {});
+        const app = new App({ name: "videdit", version: "0.9.281226" }, {});
         app.ontoolresult = (result: unknown) => {
           const r = result as { structuredContent?: EditorStatePayload };
           if (r?.structuredContent) {
@@ -90,6 +90,14 @@ export class EditorBridge {
 
   thumbnailUrl(mediaId: string): string {
     return `${this.mediaBaseUrl}/api/thumbnails/${encodeURIComponent(mediaId)}`;
+  }
+
+  renderDownloadUrl(jobId: string): string {
+    return `${this.mediaBaseUrl}/api/render/${encodeURIComponent(jobId)}/download`;
+  }
+
+  srtDownloadUrl(): string {
+    return `${this.mediaBaseUrl}/api/subtitles/export.srt`;
   }
 
   async refreshState(): Promise<EditorStatePayload | null> {
@@ -377,5 +385,29 @@ export class EditorBridge {
     }
     const res = await this.restCall<{ ok: boolean; job: RenderJob }>("GET", `/api/render/${jobId}`);
     return res.job;
+  }
+
+  async exportSrtFile(outputPath: string): Promise<{ output_path: string; count: number }> {
+    if (this.isMcpApp && this.mcpApp) {
+      const res = (await this.mcpApp.callServerTool({
+        name: "export_srt",
+        arguments: { output_path: outputPath },
+      })) as { structuredContent?: { ok: boolean; output_path?: string; count?: number; error?: string } };
+      if (!res?.structuredContent?.ok) {
+        const msg = res?.structuredContent?.error || "Error al exportar .srt.";
+        this.onToast(msg, true);
+        throw new Error(msg);
+      }
+      return {
+        output_path: res.structuredContent.output_path || outputPath,
+        count: res.structuredContent.count ?? 0,
+      };
+    }
+    const res = await this.restCall<{ ok: boolean; output_path: string; count: number }>(
+      "POST",
+      "/api/subtitles/export",
+      { output_path: outputPath }
+    );
+    return { output_path: res.output_path, count: res.count };
   }
 }
